@@ -1,6 +1,7 @@
 const CONFIG_VERSION = 10;
 const MATCH_START_SECONDS = -90;
 const INITIAL_REMINDER_SECONDS = 5;
+const MAX_REMINDER_LATE_SECONDS = 8;
 const STORAGE_KEY = "dota2-coach-state-v10";
 const LEGACY_STORAGE_KEYS = [
   "dota2-coach-state-v9",
@@ -171,6 +172,8 @@ const state = {
   editingId: null,
   audioContext: null,
   activeAudio: null,
+  audioCache: new Map(),
+  audioPlayToken: 0,
   wakeLock: null,
   wakeLockWanted: false,
   syncTimeSign: -1,
@@ -579,6 +582,7 @@ function syncToSeconds(seconds) {
   markPastRemindersFired(state.elapsedBeforeRun);
   hideToast();
   setPickerSeconds("sync", state.elapsedBeforeRun);
+  prepareVoiceAudio();
   requestScreenWakeLock();
   render(true);
 }
@@ -680,6 +684,7 @@ function startMatch() {
   state.elapsedBeforeRun = MATCH_START_SECONDS;
   state.startedAt = Date.now();
   state.firedIds.clear();
+  prepareVoiceAudio();
   requestScreenWakeLock();
   render(true);
 }
@@ -704,6 +709,7 @@ function togglePause() {
   if (state.paused) {
     state.paused = false;
     state.startedAt = Date.now();
+    prepareVoiceAudio();
     requestScreenWakeLock();
   } else {
     state.elapsedBeforeRun = elapsedSeconds();
@@ -767,6 +773,7 @@ function updateDueReminders() {
   }
 
   const elapsed = elapsedSeconds();
+  const remindersToAlert = [];
   for (const reminder of sortedReminders()) {
     if (!reminder.enabled || state.firedIds.has(reminder.id)) {
       continue;
@@ -774,8 +781,15 @@ function updateDueReminders() {
 
     if (reminder.seconds <= elapsed) {
       state.firedIds.add(reminder.id);
-      alertReminder(reminder);
+      if (elapsed - reminder.seconds <= MAX_REMINDER_LATE_SECONDS) {
+        remindersToAlert.push(reminder);
+      }
     }
+  }
+
+  const newestReminder = remindersToAlert.at(-1);
+  if (newestReminder) {
+    alertReminder(newestReminder);
   }
 }
 
@@ -820,24 +834,119 @@ function findVoice(voiceId) {
   return state.voices.find((voice) => voice.id === voiceId) || null;
 }
 
+function voiceSource(voice) {
+  return voice?.dataUrl || voice?.url || "";
+}
+
+function stopAndRewindAudio(audio) {
+  if (!audio) {
+    return;
+  }
+
+  try {
+    audio.pause();
+  } catch {
+    // Stopping audio is best effort across mobile browsers.
+  }
+
+  try {
+    audio.currentTime = 0;
+  } catch {
+    // Some browsers only allow seeking after metadata is ready.
+  }
+}
+
+function disposeAudioEntry(entry) {
+  if (!entry?.audio) {
+    return;
+  }
+
+  try {
+    stopAndRewindAudio(entry.audio);
+    entry.audio.removeAttribute("src");
+    entry.audio.load();
+  } catch {
+    // Releasing a failed audio element is best effort.
+  }
+}
+
+function cachedAudioForVoice(voice) {
+  const source = voiceSource(voice);
+  if (!source) {
+    return null;
+  }
+
+  const cached = state.audioCache.get(voice.id);
+  if (cached?.source === source) {
+    return cached.audio;
+  }
+
+  if (cached) {
+    disposeAudioEntry(cached);
+  }
+
+  try {
+    const audio = new Audio(source);
+    audio.preload = "auto";
+    audio.playsInline = true;
+    audio.setAttribute("playsinline", "");
+    audio.setAttribute("webkit-playsinline", "");
+    audio.load();
+
+    state.audioCache.set(voice.id, { source, audio });
+    return audio;
+  } catch {
+    return null;
+  }
+}
+
+function prepareVoiceAudio() {
+  const voiceIds = new Set(state.voices.map((voice) => voice.id));
+  for (const [voiceId, entry] of state.audioCache) {
+    if (!voiceIds.has(voiceId)) {
+      disposeAudioEntry(entry);
+      state.audioCache.delete(voiceId);
+    }
+  }
+
+  for (const voice of state.voices) {
+    cachedAudioForVoice(voice);
+  }
+}
+
 function playReminderAudio(voiceId) {
+  const playToken = ++state.audioPlayToken;
   const voice = findVoice(voiceId);
   if (!voice) {
     playTone();
     return;
   }
 
+  const audio = cachedAudioForVoice(voice);
+  if (!audio) {
+    playTone();
+    return;
+  }
+
   try {
-    if (state.activeAudio) {
-      state.activeAudio.pause();
-      state.activeAudio.currentTime = 0;
+    if (state.activeAudio && state.activeAudio !== audio) {
+      stopAndRewindAudio(state.activeAudio);
     }
 
-    const audio = new Audio(voice.dataUrl || voice.url);
     state.activeAudio = audio;
-    audio.play().catch(() => playTone());
+    stopAndRewindAudio(audio);
+    const playPromise = audio.play();
+    if (playPromise?.catch) {
+      playPromise.catch(() => {
+        if (state.audioPlayToken === playToken) {
+          playTone();
+        }
+      });
+    }
   } catch {
-    playTone();
+    if (state.audioPlayToken === playToken) {
+      playTone();
+    }
   }
 }
 
@@ -870,6 +979,7 @@ function playTone() {
 }
 
 async function enableBrowserNotifications() {
+  prepareVoiceAudio();
   playTone();
 
   if (!("Notification" in window)) {
@@ -1037,6 +1147,7 @@ async function importVoiceFiles(files) {
     }
 
     state.voices = sortedVoicesByName([...state.voices, ...voices]);
+    prepareVoiceAudio();
     showInlineMessage(`已导入 ${voices.length} 段语音`);
     render(true);
   } catch (error) {
@@ -1081,6 +1192,7 @@ async function deleteVoice(id) {
     if (elements.voiceSelect.value === id) {
       elements.voiceSelect.value = "";
     }
+    prepareVoiceAudio();
     saveState();
     render(true);
   } catch (error) {
@@ -1138,6 +1250,7 @@ async function importConfigFile(file) {
     state.editingId = null;
 
     await replaceVoiceLibrary(customVoices);
+    prepareVoiceAudio();
     saveState();
     render(true);
     showInlineMessage("配置已导入");
@@ -1413,6 +1526,7 @@ async function init() {
   } catch {
     state.voices = sortedVoicesByName(BUNDLED_VOICES);
   }
+  prepareVoiceAudio();
 
   setPickerSeconds("sync", MATCH_START_SECONDS);
   setPickerSeconds("reminder", INITIAL_REMINDER_SECONDS);
