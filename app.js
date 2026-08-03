@@ -17,6 +17,7 @@ const LEGACY_STORAGE_KEYS = [
 const DB_NAME = "dota2-coach-db";
 const DB_VERSION = 1;
 const VOICE_STORE = "voices";
+const OPENDOTA_MATCH_API = "https://api.opendota.com/api/matches/";
 
 const BUNDLED_VOICES = [
   {
@@ -181,9 +182,14 @@ const state = {
   activePreset: "",
   reminderRenderKey: "",
   voiceRenderKey: "",
+  activeView: "reminder",
+  replayUrl: "",
+  replayMatchId: "",
 };
 
 const elements = {
+  toolNavButtons: document.querySelectorAll("[data-view]"),
+  toolViewPanels: document.querySelectorAll("[data-view-panel]"),
   clock: document.querySelector("#clock"),
   nextTime: document.querySelector("#nextTime"),
   nextMessage: document.querySelector("#nextMessage"),
@@ -227,6 +233,26 @@ const elements = {
   exportConfigButton: document.querySelector("#exportConfigButton"),
   importConfigButton: document.querySelector("#importConfigButton"),
   configFileInput: document.querySelector("#configFileInput"),
+  replayForm: document.querySelector("#replayForm"),
+  matchIdInput: document.querySelector("#matchIdInput"),
+  lookupReplayButton: document.querySelector("#lookupReplayButton"),
+  manualReplayForm: document.querySelector("#manualReplayForm"),
+  replayClusterInput: document.querySelector("#replayClusterInput"),
+  replaySaltInput: document.querySelector("#replaySaltInput"),
+  replayEmptyState: document.querySelector("#replayEmptyState"),
+  replayEmptyIcon: document.querySelector("#replayEmptyIcon"),
+  replayEmptyTitle: document.querySelector("#replayEmptyTitle"),
+  replayEmptyMessage: document.querySelector("#replayEmptyMessage"),
+  replayErrorState: document.querySelector("#replayErrorState"),
+  replayErrorTitle: document.querySelector("#replayErrorTitle"),
+  replayErrorMessage: document.querySelector("#replayErrorMessage"),
+  replayResult: document.querySelector("#replayResult"),
+  replayMatchId: document.querySelector("#replayMatchId"),
+  replayStatus: document.querySelector("#replayStatus"),
+  replayMeta: document.querySelector("#replayMeta"),
+  replayUrlText: document.querySelector("#replayUrlText"),
+  replayDownloadButton: document.querySelector("#replayDownloadButton"),
+  copyReplayButton: document.querySelector("#copyReplayButton"),
 };
 
 function makeId() {
@@ -1404,6 +1430,295 @@ function formatBytes(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+function viewFromLocation() {
+  return window.location.hash.toLowerCase().includes("replay") ? "replay" : "reminder";
+}
+
+function setActiveView(view, options = {}) {
+  const nextView = view === "replay" ? "replay" : "reminder";
+  state.activeView = nextView;
+  document.documentElement.dataset.view = nextView;
+
+  elements.toolNavButtons.forEach((button) => {
+    const isActive = button.dataset.view === nextView;
+    button.classList.toggle("is-active", isActive);
+    button.setAttribute("aria-current", isActive ? "page" : "false");
+  });
+
+  elements.toolViewPanels.forEach((panel) => {
+    const isActive = panel.dataset.viewPanel === nextView;
+    panel.classList.toggle("is-active", isActive);
+    panel.setAttribute("aria-hidden", isActive ? "false" : "true");
+    if (isActive) {
+      panel.removeAttribute("hidden");
+    } else {
+      panel.setAttribute("hidden", "");
+    }
+  });
+
+  if (options.updateHash !== false) {
+    const nextHash = `#${nextView}`;
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, "", nextHash);
+    }
+  }
+}
+
+function normalizeMatchId(value) {
+  const raw = String(value || "").trim();
+  const explicitMatch = raw.match(/(?:match(?:es)?[=/]|match(?:id)?=)(\d{5,})/i);
+  const fallbackMatch = raw.match(/\b\d{5,}\b/);
+  const matchId = explicitMatch?.[1] || fallbackMatch?.[0] || "";
+
+  if (!/^\d{5,15}$/.test(matchId)) {
+    return "";
+  }
+
+  return matchId;
+}
+
+function buildReplayUrl(matchId, cluster, replaySalt) {
+  const normalizedMatchId = normalizeMatchId(matchId);
+  const normalizedCluster = String(cluster ?? "").trim();
+  const normalizedSalt = String(replaySalt ?? "").trim();
+
+  if (
+    !normalizedMatchId ||
+    !/^\d{1,3}$/.test(normalizedCluster) ||
+    !/^\d+$/.test(normalizedSalt)
+  ) {
+    return "";
+  }
+
+  return `http://replay${normalizedCluster}.valve.net/570/${normalizedMatchId}_${normalizedSalt}.dem.bz2`;
+}
+
+function normalizeReplayUrl(value) {
+  if (!value) {
+    return "";
+  }
+
+  try {
+    const url = new URL(String(value));
+    if (!/^https?:$/.test(url.protocol)) {
+      return "";
+    }
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+
+function formatReplayDuration(seconds) {
+  const totalSeconds = Math.max(0, Math.trunc(Number(seconds)));
+  if (!Number.isFinite(totalSeconds) || totalSeconds === 0) {
+    return "--";
+  }
+
+  return `${Math.floor(totalSeconds / 60)}:${pad(totalSeconds % 60)}`;
+}
+
+function formatReplayDate(timestamp) {
+  const date = new Date(Number(timestamp) * 1000);
+  if (!Number.isFinite(date.getTime()) || !timestamp) {
+    return "--";
+  }
+
+  return new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function replayOutcome(match) {
+  if (typeof match?.radiant_win !== "boolean") {
+    return "比赛信息已获取";
+  }
+
+  return match.radiant_win ? "天辉胜" : "夜魇胜";
+}
+
+function createReplayMetaItem(label, value) {
+  const item = document.createElement("div");
+  item.className = "replay-meta-item";
+
+  const itemLabel = document.createElement("span");
+  itemLabel.textContent = label;
+
+  const itemValue = document.createElement("strong");
+  itemValue.textContent = value;
+
+  item.append(itemLabel, itemValue);
+  return item;
+}
+
+function renderReplayResult(matchId, match, replayUrl, options = {}) {
+  state.replayMatchId = matchId;
+  state.replayUrl = replayUrl;
+
+  elements.replayEmptyState.hidden = true;
+  elements.replayEmptyState.classList.remove("is-loading");
+  elements.replayErrorState.hidden = true;
+  elements.replayResult.hidden = false;
+  elements.replayMatchId.textContent = matchId;
+  elements.replayStatus.textContent = options.manual ? "地址已生成" : "录像地址已生成";
+  elements.replayUrlText.textContent = replayUrl;
+  elements.replayDownloadButton.href = replayUrl;
+  elements.replayDownloadButton.download = `${matchId}.dem.bz2`;
+  elements.replayMeta.replaceChildren(
+    createReplayMetaItem("结果", options.manual ? "手动生成" : replayOutcome(match)),
+    createReplayMetaItem("时长", options.manual ? "--" : formatReplayDuration(match.duration)),
+    createReplayMetaItem("开始时间", options.manual ? "--" : formatReplayDate(match.start_time)),
+    createReplayMetaItem("Cluster", String(match.cluster || "--")),
+  );
+}
+
+function showReplayError(title, message) {
+  state.replayUrl = "";
+  state.replayMatchId = "";
+  elements.replayEmptyState.hidden = true;
+  elements.replayEmptyState.classList.remove("is-loading");
+  elements.replayResult.hidden = true;
+  elements.replayErrorState.hidden = false;
+  elements.replayErrorTitle.textContent = title;
+  elements.replayErrorMessage.textContent = message;
+}
+
+function showReplayLoading(matchId) {
+  elements.replayErrorState.hidden = true;
+  elements.replayResult.hidden = true;
+  elements.replayEmptyState.hidden = false;
+  elements.replayEmptyState.classList.add("is-loading");
+  elements.replayEmptyIcon.textContent = "…";
+  elements.replayEmptyTitle.textContent = "正在查询录像";
+  elements.replayEmptyMessage.textContent = `正在获取比赛 ${matchId} 的服务器和录像信息。`;
+}
+
+function setReplayLoading(isLoading) {
+  elements.lookupReplayButton.disabled = isLoading;
+  elements.lookupReplayButton.textContent = isLoading ? "查询中…" : "查询录像";
+}
+
+async function lookupReplay(event) {
+  event.preventDefault();
+
+  const matchId = normalizeMatchId(elements.matchIdInput.value);
+  if (!matchId) {
+    showReplayError("比赛 ID 格式不正确", "请输入至少 5 位数字，或粘贴包含 match 参数的比赛链接。 ");
+    elements.matchIdInput.focus();
+    return;
+  }
+
+  elements.matchIdInput.value = matchId;
+  setReplayLoading(true);
+  showReplayLoading(matchId);
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const response = await fetch(`${OPENDOTA_MATCH_API}${encodeURIComponent(matchId)}`, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+
+    if (response.status === 404) {
+      throw new Error("找不到这场比赛");
+    }
+
+    if (!response.ok) {
+      if (response.status === 403 || response.status === 429) {
+        throw new Error("查询服务暂时限流，请稍后再试");
+      }
+      throw new Error(`查询服务返回 ${response.status}`);
+    }
+
+    const match = await response.json();
+    const replayUrl = normalizeReplayUrl(match.replay_url) ||
+      buildReplayUrl(matchId, match.cluster, match.replay_salt);
+
+    if (!replayUrl) {
+      throw new Error("这场比赛没有可用的 replay salt");
+    }
+
+    renderReplayResult(matchId, match, replayUrl);
+  } catch (error) {
+    const message = error.name === "AbortError"
+      ? "查询超过 12 秒，请稍后重试。"
+      : error instanceof TypeError
+        ? "查询服务暂时无法连接，请检查网络后重试。"
+        : error.message || "暂时无法获取这场比赛的录像信息。";
+    showReplayError("暂时无法获取录像", message);
+  } finally {
+    window.clearTimeout(timeoutId);
+    setReplayLoading(false);
+  }
+}
+
+function buildManualReplay(event) {
+  event.preventDefault();
+
+  const matchId = normalizeMatchId(elements.matchIdInput.value);
+  const replayUrl = buildReplayUrl(
+    matchId,
+    elements.replayClusterInput.value,
+    elements.replaySaltInput.value,
+  );
+
+  if (!matchId) {
+    showReplayError("还缺比赛 ID", "先在上方输入比赛 ID，再生成录像地址。 ");
+    elements.matchIdInput.focus();
+    return;
+  }
+
+  if (!replayUrl) {
+    showReplayError("参数不完整", "请填写数字格式的 Cluster 和 Replay salt。 ");
+    return;
+  }
+
+  renderReplayResult(
+    matchId,
+    {
+      cluster: elements.replayClusterInput.value,
+    },
+    replayUrl,
+    { manual: true },
+  );
+}
+
+async function copyReplayUrl() {
+  if (!state.replayUrl) {
+    return;
+  }
+
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(state.replayUrl);
+    } else {
+      const input = document.createElement("textarea");
+      input.value = state.replayUrl;
+      input.setAttribute("readonly", "");
+      input.style.position = "fixed";
+      input.style.opacity = "0";
+      document.body.append(input);
+      input.select();
+      document.execCommand("copy");
+      input.remove();
+    }
+
+    const originalText = elements.copyReplayButton.textContent;
+    elements.copyReplayButton.textContent = "已复制";
+    window.setTimeout(() => {
+      elements.copyReplayButton.textContent = originalText;
+    }, 1800);
+  } catch {
+    showInlineMessage("复制失败，请手动选择地址");
+  }
+}
+
 function renderProgress() {
   const reminders = sortedReminders().filter((reminder) => reminder.enabled);
   const elapsed = elapsedSeconds();
@@ -1459,6 +1774,10 @@ function tick() {
 }
 
 function bindEvents() {
+  elements.toolNavButtons.forEach((button) => {
+    button.addEventListener("click", () => setActiveView(button.dataset.view));
+  });
+  window.addEventListener("hashchange", () => setActiveView(viewFromLocation(), { updateHash: false }));
   elements.startButton.addEventListener("click", startMatch);
   elements.pauseButton.addEventListener("click", togglePause);
   elements.resetButton.addEventListener("click", resetMatch);
@@ -1511,6 +1830,9 @@ function bindEvents() {
       importConfigFile(file);
     }
   });
+  elements.replayForm.addEventListener("submit", lookupReplay);
+  elements.manualReplayForm.addEventListener("submit", buildManualReplay);
+  elements.copyReplayButton.addEventListener("click", copyReplayUrl);
   document.addEventListener("visibilitychange", handleVisibilityChange);
 }
 
@@ -1533,6 +1855,7 @@ async function init() {
   elements.messageInput.value = "按 Ctrl + F1 编队";
 
   bindEvents();
+  setActiveView(viewFromLocation(), { updateHash: false });
   render(true);
   window.setInterval(tick, 250);
 }

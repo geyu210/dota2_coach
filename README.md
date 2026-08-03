@@ -1,6 +1,6 @@
 # Dota2 Coach
 
-A static browser timer for Dota 2 lane reminders.
+A static browser toolkit for Dota 2 lane reminders and replay downloads.
 
 ## Features
 
@@ -15,6 +15,9 @@ A static browser timer for Dota 2 lane reminders.
 - Save reminder settings and imported voices locally in the browser.
 - Export or import a full JSON config backup.
 - Show in-page alerts, play a short tone, and optionally use browser notifications.
+- Switch between the lane reminder workspace and the replay download workspace from the home page.
+- Look up a match by ID or pasted Dota 2 / OpenDota link and generate its Valve replay URL.
+- Copy a replay URL or open the `.dem.bz2` download directly in a new tab.
 - Run on GitHub Pages with no backend and no build step.
 
 ## Presets
@@ -62,6 +65,12 @@ Use **导出配置** to download a JSON backup that includes:
 - the reminder on/off state
 
 Use **导入配置** to restore the same setup in another browser or device.
+
+## Replay Downloads
+
+Open the **录像下载** workspace, enter a Dota 2 match ID, and select **查询录像**. The page reads the match's public metadata, then builds the replay URL from its server cluster and replay salt. You can also paste a full match link instead of entering the ID manually.
+
+The downloaded file is a compressed `.dem.bz2` replay. After decompression, rename `match_id_replay_salt.dem` to `match_id.dem` before putting it in Dota 2's `replays` folder. Replay availability depends on Valve's replay servers; older matches may no longer be downloadable. If you already know the cluster and replay salt, the advanced section can generate the URL without querying the match API.
 
 ## GitHub Pages
 
