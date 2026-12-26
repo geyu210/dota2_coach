@@ -1984,3 +1984,8 @@ button:focus-visible {
   background: #171a16;
   color: var(--ink);
 }
+
+.alert-log-row.is-urgent {
+  border-left-color: var(--red);
+  background: rgba(234, 111, 99, 0.14);
+}

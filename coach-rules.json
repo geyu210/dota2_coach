@@ -1,8 +1,11 @@
 {
-  "version": 12,
+  "version": 13,
   "defaultPreset": "chen",
   "voicePack": "zh-CN-XiaoyiNeural (晓伊)",
   "voices": [
+    { "id": "xy-hero-attacked", "name": "晓伊 · 英雄被打快看本体", "url": "assets/xiaoyi/xy_hero_attacked.wav" },
+    { "id": "xy-hero-stunned", "name": "晓伊 · 本体被控快看英雄", "url": "assets/xiaoyi/xy_hero_stunned.wav" },
+    { "id": "xy-hero-critical", "name": "晓伊 · 血量危险交保命大招", "url": "assets/xiaoyi/xy_hero_critical.wav" },
     { "id": "xy-test-voice", "name": "晓伊 · 语音教练测试", "url": "assets/xiaoyi/xy_test_voice.wav" },
     { "id": "xy-chen-detected", "name": "晓伊 · 已识别英雄陈", "url": "assets/xiaoyi/xy_chen_detected.wav" },
     { "id": "xy-gsi-magic-stick", "name": "晓伊 · 提醒补魔棒", "url": "assets/xiaoyi/xy_gsi_magic_stick.wav" },
@@ -59,6 +62,12 @@
     "chenDetected": "xy-chen-detected"
   },
   "categories": [
+    {
+      "id": "hero_alert",
+      "name": "本体挨打预警",
+      "description": "英雄被攻击、被硬控或血量危险时立即插队警报（陈多线防暴毙神器）",
+      "defaultEnabled": true
+    },
     {
       "id": "lane_pull",
       "name": "控线拉野",
@@ -147,6 +156,23 @@
     "item_hurricane_pike": "xy-save-pike"
   },
   "gsiRules": {
+    "heroUnderAttack": {
+      "enabled": true,
+      "category": "hero_alert",
+      "presets": ["chen", "support", "mid"],
+      "windowSeconds": 1.6,
+      "minDamageFlat": 75,
+      "minDamagePercent": 0.08,
+      "lowHpPercent": 45,
+      "lowHpMinDamage": 35,
+      "criticalHpPercent": 30,
+      "cooldownSeconds": 5.5,
+      "criticalCooldownSeconds": 10.0,
+      "stunCooldownSeconds": 6.0,
+      "attackedVoiceId": "xy-hero-attacked",
+      "stunnedVoiceId": "xy-hero-stunned",
+      "criticalVoiceId": "xy-hero-critical"
+    },
     "magicStickCheck": {
       "enabled": true,
       "category": "coach_core",
@@ -210,11 +236,11 @@
       "subtitle": "前15分钟宝宝囤野 + 莲花/经验符两段式 + 15分魔晶死节点",
       "reminders": [
         {
-          "seconds": 5,
+          "seconds": -55,
           "category": "coach_core",
           "message": "按 Ctrl + F1 编队",
           "speakText": "按 Control 加 F1 编队。",
-          "tip": "顺手把宝宝编好队，对线压制更流畅",
+          "tip": "开局赛前 -00:55 提前编好队，再去抢 0 分钟赏金符",
           "voiceId": "xy-control-group"
         },
         {
@@ -457,11 +483,11 @@
       "subtitle": "通用边路辅助：前15分钟控线拉野 + 囤双野 + 两段式莲花与经验符",
       "reminders": [
         {
-          "seconds": 5,
+          "seconds": -55,
           "category": "coach_core",
           "message": "按 Ctrl + F1 编队",
           "speakText": "按 Control 加 F1 编队。",
-          "tip": "开局检查真假眼和出门装",
+          "tip": "赛前 -00:55 提前编好队并检查出门真假眼",
           "voiceId": "xy-control-group"
         },
         {
@@ -703,11 +729,11 @@
       "subtitle": "中路前15分钟：提前推线抢圣水/功能符 + 顺手囤野 + 关键视野",
       "reminders": [
         {
-          "seconds": 5,
+          "seconds": -55,
           "category": "coach_core",
           "message": "按 Ctrl + F1 编队",
           "speakText": "按 Control 加 F1 编队。",
-          "tip": "卡好第一波兵线",
+          "tip": "赛前 -00:55 提前编好队，准备卡第一波兵线",
           "voiceId": "xy-control-group"
         },
         {

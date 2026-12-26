@@ -142,7 +142,7 @@ def extract_items(items_payload: Any) -> Dict[str, List[str]]:
 
 
 class AudioSpeaker:
-    """Thread-safe queued audio player supporting Windows 11 WAV + TTS and macOS fallback."""
+    """Thread-safe priority audio player supporting instant urgent preemption."""
 
     def __init__(
         self,
@@ -157,7 +157,9 @@ class AudioSpeaker:
         self.voice_map = dict(VOICE_ID_TO_FILE)
         if extra_voices:
             self.voice_map.update(extra_voices)
-        self._queue: "queue.Queue[Optional[Dict[str, str]]]" = queue.Queue()
+        self._queue: "queue.PriorityQueue[tuple[int, int, Optional[Dict[str, str]]]]" = queue.PriorityQueue()
+        self._seq = 0
+        self._seq_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._ps_proc: Optional[subprocess.Popen] = None
         self._ps_lock = threading.Lock()
@@ -167,7 +169,7 @@ class AudioSpeaker:
     def set_enabled(self, enabled: bool) -> None:
         self.enabled = bool(enabled)
 
-    def enqueue(self, text: str, voice_id: str = "") -> None:
+    def enqueue(self, text: str, voice_id: str = "", urgent: bool = False) -> None:
         if self.silent_mode or not self.enabled:
             return
         wav_path = ""
@@ -176,11 +178,26 @@ class AudioSpeaker:
             candidate = self.repo_root / rel
             if candidate.is_file():
                 wav_path = str(candidate)
-        self._queue.put({"text": text.strip(), "wav_path": wav_path})
+        if urgent and sys.platform == "win32":
+            # Immediately interrupt any long routine reminder so combat alert plays with <50ms delay!
+            try:
+                import winsound  # type: ignore
+
+                winsound.PlaySound(None, winsound.SND_PURGE)
+            except Exception:
+                pass
+        with self._seq_lock:
+            self._seq += 1
+            seq = self._seq
+        priority = 0 if urgent else 10
+        self._queue.put((priority, seq, {"text": text.strip(), "wav_path": wav_path}))
 
     def stop(self) -> None:
         self._stop_event.set()
-        self._queue.put(None)
+        with self._seq_lock:
+            self._seq += 1
+            seq = self._seq
+        self._queue.put((0, seq, None))
         self._close_ps_worker()
 
     def _ensure_ps_worker(self) -> Optional[subprocess.Popen]:
@@ -286,7 +303,7 @@ class AudioSpeaker:
     def _run(self) -> None:
         while not self._stop_event.is_set():
             try:
-                item = self._queue.get(timeout=0.5)
+                _, _, item = self._queue.get(timeout=0.5)
             except queue.Empty:
                 continue
             if item is None:
@@ -344,11 +361,24 @@ class CoachEngine:
         self.hero_name: str = ""
         self.hero_level: int = 0
         self.hero_alive: bool = True
+        self.hero_health: int = 0
+        self.hero_max_health: int = 0
+        self.hero_health_percent: int = 100
         self.has_shard: bool = False
         self.gold: int = 0
         self.team_name: str = ""
         self.main_items: List[str] = []
         self.all_items: List[str] = []
+
+        # Hero-under-attack real-time combat tracking
+        self.prev_hero_hp: Optional[int] = None
+        self.prev_hero_max_hp: Optional[int] = None
+        self.prev_hero_cc: bool = False
+        self.prev_bloodslinger_cd: float = 0.0
+        self.recent_hp_losses: List[tuple[float, int]] = []
+        self.last_attack_alert_at: float = -9999.0
+        self.last_stun_alert_at: float = -9999.0
+        self.last_critical_alert_at: float = -9999.0
 
         # Per-match tracking
         self.active_preset: str = self.settings["preset"]
@@ -420,6 +450,14 @@ class CoachEngine:
         self.last_unspent_gold_clock = -9999
         self.last_clock_seen = None
         self.match_synced = False
+        self.prev_hero_hp = None
+        self.prev_hero_max_hp = None
+        self.prev_hero_cc = False
+        self.prev_bloodslinger_cd = 0.0
+        self.recent_hp_losses.clear()
+        self.last_attack_alert_at = -9999.0
+        self.last_stun_alert_at = -9999.0
+        self.last_critical_alert_at = -9999.0
 
     def _emit_alert(
         self,
@@ -430,6 +468,7 @@ class CoachEngine:
         voice_id: str = "",
         source: str = "schedule",
         clock_override: Optional[int] = None,
+        priority: str = "normal",
     ) -> Dict[str, Any]:
         self.alert_seq += 1
         clock_val = self.clock_time if clock_override is None else clock_override
@@ -444,6 +483,7 @@ class CoachEngine:
             "tip": tip,
             "voiceId": voice_id,
             "source": source,
+            "priority": priority,
         }
         self.recent_alerts.insert(0, alert)
         self.recent_alerts = self.recent_alerts[:30]
@@ -706,6 +746,148 @@ class CoachEngine:
 
         return emitted
 
+    def _get_bloodslinger_cooldown(self, items_data: Dict[str, Any]) -> float:
+        if not isinstance(items_data, dict):
+            return 0.0
+        for slot_val in items_data.values():
+            if isinstance(slot_val, dict) and slot_val.get("name") == "item_bloodslinger":
+                try:
+                    return float(slot_val.get("cooldown") or 0.0)
+                except (TypeError, ValueError):
+                    return 0.0
+        return 0.0
+
+    def _evaluate_hero_under_attack(
+        self, hero_data: Dict[str, Any], items_data: Dict[str, Any]
+    ) -> List[Dict[str, Any]]:
+        emitted: List[Dict[str, Any]] = []
+        rule = self.rules.get("gsiRules", {}).get("heroUnderAttack", {})
+        if not rule.get("enabled", True):
+            return emitted
+        category = rule.get("category", "hero_alert")
+        if not self._category_enabled(category):
+            return emitted
+        if self.active_preset not in rule.get("presets", ["chen", "support", "mid"]):
+            return emitted
+
+        now = self.now_fn()
+        bs_cd = self._get_bloodslinger_cooldown(items_data)
+        bs_just_cast = bs_cd > 0.0 and self.prev_bloodslinger_cd <= 0.0
+        self.prev_bloodslinger_cd = bs_cd
+
+        if not self.hero_alive:
+            self.prev_hero_hp = None
+            self.prev_hero_max_hp = None
+            self.prev_hero_cc = False
+            self.recent_hp_losses.clear()
+            return emitted
+
+        raw_hp = hero_data.get("health")
+        raw_max_hp = hero_data.get("max_health")
+        raw_pct = hero_data.get("health_percent")
+        is_cc = bool(hero_data.get("stunned")) or bool(hero_data.get("hexed"))
+
+        if raw_hp is None or raw_max_hp is None:
+            self.prev_hero_cc = is_cc
+            return emitted
+
+        curr_hp = int(raw_hp)
+        curr_max_hp = max(1, int(raw_max_hp))
+        hp_pct = int(raw_pct) if raw_pct is not None else int(round((curr_hp / curr_max_hp) * 100))
+
+        self.hero_health = curr_hp
+        self.hero_max_health = curr_max_hp
+        self.hero_health_percent = hp_pct
+
+        # 1. Instant hard-CC jump detection (stunned / hexed)
+        stun_cd = float(rule.get("stunCooldownSeconds", 6.0))
+        if is_cc and not self.prev_hero_cc and (now - self.last_stun_alert_at) >= stun_cd:
+            self.last_stun_alert_at = now
+            self.last_attack_alert_at = now
+            emitted.append(
+                self._emit_alert(
+                    message=f"本体被控！快看英雄（血量 {hp_pct}%）",
+                    speak_text="本体被控，快看英雄！",
+                    category=category,
+                    tip="立刻切回本体，准备交保命装或上帝之手",
+                    voice_id=str(rule.get("stunnedVoiceId") or "xy-hero-stunned"),
+                    source="gsi_urgent",
+                    priority="urgent",
+                )
+            )
+        self.prev_hero_cc = is_cc
+
+        # 2. Real HP drop tracking over sliding window
+        if self.prev_hero_hp is not None:
+            drop = self.prev_hero_hp - curr_hp
+            max_hp_drop = (
+                (self.prev_hero_max_hp - curr_max_hp)
+                if self.prev_hero_max_hp is not None
+                else 0
+            )
+            # Ignore unequipping HP items (max_hp dropped equally)
+            if max_hp_drop > 0 and drop <= max_hp_drop + 5:
+                drop = 0
+            # Ignore own Bloodslinger self-damage (~100 HP self-cost) when not CC'd
+            if bs_just_cast and 70 <= drop <= 130 and not is_cc:
+                drop = 0
+
+            if drop > 0:
+                self.recent_hp_losses.append((now, drop))
+
+        self.prev_hero_hp = curr_hp
+        self.prev_hero_max_hp = curr_max_hp
+
+        window_sec = float(rule.get("windowSeconds", 1.6))
+        self.recent_hp_losses = [(t, d) for (t, d) in self.recent_hp_losses if (now - t) <= window_sec]
+        window_loss = sum(d for _, d in self.recent_hp_losses)
+        if window_loss <= 0 or emitted:
+            return emitted
+
+        min_flat = int(rule.get("minDamageFlat", 75))
+        min_pct = float(rule.get("minDamagePercent", 0.08))
+        threshold = max(min_flat, int(curr_max_hp * min_pct))
+        low_hp_pct = int(rule.get("lowHpPercent", 45))
+        low_hp_min_dmg = int(rule.get("lowHpMinDamage", 35))
+        crit_hp_pct = int(rule.get("criticalHpPercent", 30))
+        atk_cd = float(rule.get("cooldownSeconds", 5.5))
+        crit_cd = float(rule.get("criticalCooldownSeconds", 10.0))
+
+        if hp_pct <= crit_hp_pct and window_loss >= low_hp_min_dmg and (now - self.last_critical_alert_at) >= crit_cd:
+            self.last_critical_alert_at = now
+            self.last_attack_alert_at = now
+            self.recent_hp_losses.clear()
+            emitted.append(
+                self._emit_alert(
+                    message=f"血量危险（{hp_pct}%）！快交保命装或大招",
+                    speak_text="血量危险，快交保命或大招！",
+                    category=category,
+                    tip="拍急救格（绿杖/微光/吹风）或立刻交上帝之手",
+                    voice_id=str(rule.get("criticalVoiceId") or "xy-hero-critical"),
+                    source="gsi_urgent",
+                    priority="urgent",
+                )
+            )
+        elif (
+            (window_loss >= threshold or (hp_pct <= low_hp_pct and window_loss >= low_hp_min_dmg))
+            and (now - self.last_attack_alert_at) >= atk_cd
+        ):
+            self.last_attack_alert_at = now
+            self.recent_hp_losses.clear()
+            emitted.append(
+                self._emit_alert(
+                    message=f"英雄正在挨打！血量 {hp_pct}%（-{window_loss}）",
+                    speak_text="英雄被打，快看本体！",
+                    category=category,
+                    tip="切回本体拉扯站位，别光顾着控宝宝导致本体暴毙",
+                    voice_id=str(rule.get("attackedVoiceId") or "xy-hero-attacked"),
+                    source="gsi_urgent",
+                    priority="urgent",
+                )
+            )
+
+        return emitted
+
     def process_gsi(self, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Process one Dota 2 GSI JSON payload and return any newly triggered alerts."""
         emitted: List[Dict[str, Any]] = []
@@ -833,7 +1015,8 @@ class CoachEngine:
                         )
                     )
 
-            # Evaluate dynamic GSI coaching rules
+            # Evaluate dynamic GSI coaching rules + real-time hero under attack!
+            emitted.extend(self._evaluate_hero_under_attack(hero_data, items_data))
             emitted.extend(self._evaluate_gsi_rules())
 
             return emitted
@@ -908,26 +1091,27 @@ def run_chen_simulation(engine: CoachEngine, step_delay: float = 2.6) -> None:
     def _worker() -> None:
         sim_match_id = f"sim-{int(time.time())}"
         steps = [
-            (-5, 600, False, {"slot0": {"name": "item_orb_of_frost"}}),
-            (5, 600, False, {"slot0": {"name": "item_orb_of_frost"}}),
-            (48, 450, False, {"slot0": {"name": "item_orb_of_frost"}}),
-            (103, 320, False, {"slot0": {"name": "item_orb_of_frost"}}),
-            (150, 480, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_magic_stick"}}),
-            (170, 520, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_magic_stick"}}),
-            (380, 920, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
-            (402, 950, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
-            (800, 1280, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
-            (895, 1450, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
-            (940, 1520, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
-            (1325, 2650, True, {"slot0": {"name": "item_bloodslinger"}, "slot1": {"name": "item_ghost"}}),
-            (1370, 2700, True, {"slot0": {"name": "item_bloodslinger"}, "slot1": {"name": "item_ghost"}}),
+            (-60, 600, False, 700, 700, False, {"slot0": {"name": "item_orb_of_frost"}}),
+            (-55, 600, False, 700, 700, False, {"slot0": {"name": "item_orb_of_frost"}}),
+            (48, 450, False, 720, 720, False, {"slot0": {"name": "item_orb_of_frost"}}),
+            (103, 320, False, 760, 760, False, {"slot0": {"name": "item_orb_of_frost"}}),
+            (150, 480, False, 800, 800, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_magic_stick"}}),
+            (170, 520, False, 800, 800, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_magic_stick"}}),
+            (310, 820, False, 610, 850, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
+            (380, 920, False, 850, 850, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
+            (402, 950, False, 850, 850, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
+            (800, 1280, False, 1100, 1100, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
+            (895, 1450, False, 1150, 1150, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
+            (940, 1520, False, 1200, 1200, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
+            (1325, 2650, True, 1600, 1600, False, {"slot0": {"name": "item_bloodslinger"}, "slot1": {"name": "item_ghost"}}),
+            (1370, 2700, True, 1600, 1600, False, {"slot0": {"name": "item_bloodslinger"}, "slot1": {"name": "item_ghost"}}),
         ]
         try:
-            for clock_sec, gold, has_shard, items in steps:
+            for clock_sec, gold, has_shard, hp, max_hp, stunned, items in steps:
                 payload = {
                     "map": {
                         "matchid": sim_match_id,
-                        "game_state": "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS",
+                        "game_state": "DOTA_GAMERULES_STATE_PRE_GAME" if clock_sec < 0 else "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS",
                         "clock_time": clock_sec,
                         "paused": False,
                     },
@@ -936,7 +1120,11 @@ def run_chen_simulation(engine: CoachEngine, step_delay: float = 2.6) -> None:
                         "name": "npc_dota_hero_chen",
                         "level": max(1, min(25, 1 + max(0, clock_sec) // 75)),
                         "alive": True,
-                        "aghanim_shard": has_shard,
+                        "health": hp,
+                        "max_health": max_hp,
+                        "health_percent": int(round((hp / max_hp) * 100)),
+                        "stunned": stunned,
+                        "aghanims_shard": has_shard,
                     },
                     "items": items,
                 }
@@ -1118,8 +1306,13 @@ def main() -> None:
     )
 
     def handle_alert(alert: Dict[str, Any]) -> None:
-        print(f"[{alert['clockText']}] ({alert['category']}) {alert['message']}", flush=True)
-        speaker.enqueue(alert.get("speakText") or alert["message"], alert.get("voiceId", ""))
+        tag = "URGENT" if alert.get("priority") == "urgent" else alert["category"]
+        print(f"[{alert['clockText']}] ({tag}) {alert['message']}", flush=True)
+        speaker.enqueue(
+            alert.get("speakText") or alert["message"],
+            alert.get("voiceId", ""),
+            urgent=(alert.get("priority") == "urgent"),
+        )
 
     engine.on_alert = handle_alert
 

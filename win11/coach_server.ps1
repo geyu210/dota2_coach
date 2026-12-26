@@ -205,6 +205,14 @@ $state = @{
     recentAlerts         = New-Object System.Collections.ArrayList
     simQueue             = New-Object System.Collections.ArrayList
     nextSimAt            = [DateTime]::MinValue
+    prevHeroHp           = $null
+    prevHeroMaxHp        = $null
+    prevHeroCc           = $false
+    prevBloodslingerCd   = 0.0
+    recentHpLosses       = New-Object System.Collections.ArrayList
+    lastAttackAlertAt    = [DateTime]::MinValue
+    lastStunAlertAt      = [DateTime]::MinValue
+    lastCriticalAlertAt  = [DateTime]::MinValue
 }
 
 function Reset-MatchRuntime([string]$MatchId) {
@@ -222,6 +230,14 @@ function Reset-MatchRuntime([string]$MatchId) {
     $state.lastUnspentGoldClock = -9999
     $state.lastClockSeen = $null
     $state.matchSynced = $false
+    $state.prevHeroHp = $null
+    $state.prevHeroMaxHp = $null
+    $state.prevHeroCc = $false
+    $state.prevBloodslingerCd = 0.0
+    $state.recentHpLosses.Clear()
+    $state.lastAttackAlertAt = [DateTime]::MinValue
+    $state.lastStunAlertAt = [DateTime]::MinValue
+    $state.lastCriticalAlertAt = [DateTime]::MinValue
 }
 
 function Get-PresetReminders([string]$PresetName) {
@@ -239,7 +255,7 @@ function Mark-PastReminders([int]$ClockTime) {
     }
 }
 
-function Emit-Alert([string]$Message, [string]$SpeakText, [string]$Category, [string]$Tip, [string]$VoiceId, [string]$Source) {
+function Emit-Alert([string]$Message, [string]$SpeakText, [string]$Category, [string]$Tip, [string]$VoiceId, [string]$Source, [string]$Priority = "normal") {
     $state.alertSeq += 1
     $clockText = Format-Clock $state.clockTime
     $resolvedSpeak = if ($SpeakText) { $SpeakText } else { $Message }
@@ -254,12 +270,14 @@ function Emit-Alert([string]$Message, [string]$SpeakText, [string]$Category, [st
         tip       = $Tip
         voiceId   = $VoiceId
         source    = $Source
+        priority  = $Priority
     }
     $null = $state.recentAlerts.Insert(0, $alert)
     while ($state.recentAlerts.Count -gt 20) {
         $state.recentAlerts.RemoveAt($state.recentAlerts.Count - 1)
     }
-    Write-Host ("[{0}] ({1}) {2}" -f $clockText, $Category, $Message) -ForegroundColor Yellow
+    $color = if ($Priority -eq "urgent") { "Red" } else { "Yellow" }
+    Write-Host ("[{0}] ({1}) {2}" -f $clockText, $Category, $Message) -ForegroundColor $color
     Send-Audio -SpeakText $alert.speakText -VoiceId $VoiceId
     return $alert
 }
@@ -374,6 +392,81 @@ function Process-GsiPayload($Payload) {
                 $name = [string]$slotVal.name
                 $allItems.Add($name)
                 if ($prop.Name -like "slot*") { $mainItems.Add($name) }
+            }
+        }
+    }
+
+    # Real-time Hero Under Attack detection (for Chen multi-unit micro!)
+    if ($settings.categories["hero_alert"] -and $Payload.hero) {
+        $nowUtc = [DateTime]::UtcNow
+        $bsCd = 0.0
+        if ($Payload.items) {
+            foreach ($prop in $Payload.items.PSObject.Properties) {
+                if ($prop.Value -and $prop.Value.name -eq "item_bloodslinger" -and $null -ne $prop.Value.cooldown) {
+                    $bsCd = [double]$prop.Value.cooldown
+                }
+            }
+        }
+        $bsJustCast = ($bsCd -gt 0.0) -and ($state.prevBloodslingerCd -le 0.0)
+        $state.prevBloodslingerCd = $bsCd
+
+        if (-not $state.heroAlive) {
+            $state.prevHeroHp = $null
+            $state.prevHeroMaxHp = $null
+            $state.prevHeroCc = $false
+            $state.recentHpLosses.Clear()
+        } elseif ($null -ne $Payload.hero.health -and $null -ne $Payload.hero.max_health) {
+            $currHp = [int]$Payload.hero.health
+            $currMaxHp = [Math]::Max(1, [int]$Payload.hero.max_health)
+            $hpPct = if ($null -ne $Payload.hero.health_percent) { [int]$Payload.hero.health_percent } else { [int][Math]::Round(($currHp / $currMaxHp) * 100) }
+            $isCc = ([bool]$Payload.hero.stunned) -or ([bool]$Payload.hero.hexed)
+            $emittedUrgent = $false
+
+            if ($isCc -and (-not $state.prevHeroCc) -and (($nowUtc - $state.lastStunAlertAt).TotalSeconds -ge 6.0)) {
+                $state.lastStunAlertAt = $nowUtc
+                $state.lastAttackAlertAt = $nowUtc
+                $emittedUrgent = $true
+                $null = Emit-Alert -Message "本体被控！快看英雄（血量 $($hpPct)%）" -SpeakText "本体被控，快看英雄！" `
+                    -Category "hero_alert" -Tip "立刻切回本体，准备交保命装或上帝之手" -VoiceId "xy-hero-stunned" -Source "gsi_urgent" -Priority "urgent"
+            }
+            $state.prevHeroCc = $isCc
+
+            if ($null -ne $state.prevHeroHp) {
+                $drop = $state.prevHeroHp - $currHp
+                $maxDrop = if ($null -ne $state.prevHeroMaxHp) { $state.prevHeroMaxHp - $currMaxHp } else { 0 }
+                if ($maxDrop -gt 0 -and $drop -le ($maxDrop + 5)) { $drop = 0 }
+                if ($bsJustCast -and $drop -ge 70 -and $drop -le 130 -and (-not $isCc)) { $drop = 0 }
+                if ($drop -gt 0) {
+                    $null = $state.recentHpLosses.Add(@{ t = $nowUtc; d = $drop })
+                }
+            }
+            $state.prevHeroHp = $currHp
+            $state.prevHeroMaxHp = $currMaxHp
+
+            $kept = New-Object System.Collections.ArrayList
+            $winLoss = 0
+            foreach ($entry in $state.recentHpLosses) {
+                if (($nowUtc - $entry.t).TotalSeconds -le 1.6) {
+                    $null = $kept.Add($entry)
+                    $winLoss += [int]$entry.d
+                }
+            }
+            $state.recentHpLosses = $kept
+
+            if ($winLoss -gt 0 -and (-not $emittedUrgent)) {
+                $thresh = [Math]::Max(75, [int][Math]::Floor($currMaxHp * 0.08))
+                if ($hpPct -le 30 -and $winLoss -ge 35 -and (($nowUtc - $state.lastCriticalAlertAt).TotalSeconds -ge 10.0)) {
+                    $state.lastCriticalAlertAt = $nowUtc
+                    $state.lastAttackAlertAt = $nowUtc
+                    $state.recentHpLosses.Clear()
+                    $null = Emit-Alert -Message "血量危险（$($hpPct)%）！快交保命装或大招" -SpeakText "血量危险，快交保命或大招！" `
+                        -Category "hero_alert" -Tip "拍急救格或立刻交上帝之手" -VoiceId "xy-hero-critical" -Source "gsi_urgent" -Priority "urgent"
+                } elseif ((($winLoss -ge $thresh) -or ($hpPct -le 45 -and $winLoss -ge 35)) -and (($nowUtc - $state.lastAttackAlertAt).TotalSeconds -ge 5.5)) {
+                    $state.lastAttackAlertAt = $nowUtc
+                    $state.recentHpLosses.Clear()
+                    $null = Emit-Alert -Message "英雄正在挨打！血量 $($hpPct)%（-$($winLoss)）" -SpeakText "英雄被打，快看本体！" `
+                        -Category "hero_alert" -Tip "切回本体拉扯站位" -VoiceId "xy-hero-attacked" -Source "gsi_urgent" -Priority "urgent"
+                }
             }
         }
     }
@@ -697,25 +790,29 @@ try {
             if ($method -eq "POST" -and $pathOnly -eq "/api/simulate") {
                 $simId = "sim-" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 $simSteps = @(
-                    @{ c = -5;   g = 600;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
-                    @{ c = 5;    g = 600;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
-                    @{ c = 48;   g = 450;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
-                    @{ c = 103;  g = 320;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
-                    @{ c = 150;  g = 480;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_magic_stick" } } },
-                    @{ c = 170;  g = 520;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_magic_stick" } } },
-                    @{ c = 380;  g = 920;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
-                    @{ c = 402;  g = 950;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
-                    @{ c = 800;  g = 1280; sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
-                    @{ c = 903;  g = 1520; sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
-                    @{ c = 1325; g = 2650; sh = $true;  it = @{ slot0 = @{ name = "item_bloodslinger" }; slot1 = @{ name = "item_ghost" } } },
-                    @{ c = 1370; g = 2700; sh = $true;  it = @{ slot0 = @{ name = "item_bloodslinger" }; slot1 = @{ name = "item_ghost" } } }
+                    @{ c = -60;  g = 600;  sh = $false; hp = 700; mhp = 700; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
+                    @{ c = -55;  g = 600;  sh = $false; hp = 700; mhp = 700; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
+                    @{ c = 48;   g = 450;  sh = $false; hp = 720; mhp = 720; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
+                    @{ c = 103;  g = 320;  sh = $false; hp = 760; mhp = 760; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
+                    @{ c = 150;  g = 480;  sh = $false; hp = 800; mhp = 800; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_magic_stick" } } },
+                    @{ c = 170;  g = 520;  sh = $false; hp = 800; mhp = 800; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_magic_stick" } } },
+                    @{ c = 310;  g = 820;  sh = $false; hp = 610; mhp = 850; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
+                    @{ c = 380;  g = 920;  sh = $false; hp = 850; mhp = 850; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
+                    @{ c = 402;  g = 950;  sh = $false; hp = 850; mhp = 850; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
+                    @{ c = 800;  g = 1280; sh = $false; hp = 1100; mhp = 1100; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
+                    @{ c = 895;  g = 1450; sh = $false; hp = 1150; mhp = 1150; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
+                    @{ c = 940;  g = 1520; sh = $false; hp = 1200; mhp = 1200; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
+                    @{ c = 1325; g = 2650; sh = $true;  hp = 1600; mhp = 1600; it = @{ slot0 = @{ name = "item_bloodslinger" }; slot1 = @{ name = "item_ghost" } } },
+                    @{ c = 1370; g = 2700; sh = $true;  hp = 1600; mhp = 1600; it = @{ slot0 = @{ name = "item_bloodslinger" }; slot1 = @{ name = "item_ghost" } } }
                 )
                 $state.simQueue.Clear()
                 foreach ($st in $simSteps) {
+                    $gs = if ($st.c -lt 0) { "DOTA_GAMERULES_STATE_PRE_GAME" } else { "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS" }
+                    $pct = [int][Math]::Round(($st.hp / $st.mhp) * 100)
                     $p = [PSCustomObject]@{
-                        map    = [PSCustomObject]@{ matchid = $simId; game_state = "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS"; clock_time = $st.c; paused = $false }
+                        map    = [PSCustomObject]@{ matchid = $simId; game_state = $gs; clock_time = $st.c; paused = $false }
                         player = [PSCustomObject]@{ gold = $st.g; team_name = "radiant" }
-                        hero   = [PSCustomObject]@{ name = "npc_dota_hero_chen"; level = 10; alive = $true; aghanim_shard = $st.sh }
+                        hero   = [PSCustomObject]@{ name = "npc_dota_hero_chen"; level = 10; alive = $true; health = $st.hp; max_health = $st.mhp; health_percent = $pct; stunned = $false; aghanims_shard = $st.sh }
                         items  = [PSCustomObject]$st.it
                     }
                     $null = $state.simQueue.Add($p)

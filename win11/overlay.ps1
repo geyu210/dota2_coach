@@ -232,7 +232,8 @@ $webClient.Add_DownloadStringCompleted({
         }
         if ($alertsArr.Count -gt 0 -and $null -ne $alertsArr[0]) {
             $script:flashAlert = $alertsArr[0]
-            $script:flashUntil = [DateTime]::UtcNow.AddSeconds(5.5)
+            $flashSecs = if ($alertsArr[0].priority -eq "urgent") { 3.8 } else { 5.5 }
+            $script:flashUntil = [DateTime]::UtcNow.AddSeconds($flashSecs)
         }
         $script:lastAlertId = $seq
     }
@@ -285,14 +286,23 @@ $webClient.Add_DownloadStringCompleted({
         $extraBadgeBorder.Visibility = [System.Windows.Visibility]::Collapsed
     }
 
-    # Flash newly fired alert prominently for 5.5s
+    # Flash newly fired alert prominently (BRIGHT RED for urgent combat alerts, GOLD for normal reminders)
     if ($isFlashing) {
-        $cardBorder.BorderBrush     = Get-Brush "#EEF2BC57"
-        $cardBorder.Background      = Get-Brush "#EC241E11"
-        $statusDot.Fill             = Get-Brush "#F2BC57"
-        $countdownBorder.Background = Get-Brush "#40F2BC57"
-        $countdownText.Foreground   = Get-Brush "#F2BC57"
-        $countdownText.Text         = "立即执行"
+        if ($script:flashAlert.priority -eq "urgent" -or $script:flashAlert.source -eq "gsi_urgent") {
+            $cardBorder.BorderBrush     = Get-Brush "#FFFF4D4D"
+            $cardBorder.Background      = Get-Brush "#F5361010"
+            $statusDot.Fill             = Get-Brush "#FF4D4D"
+            $countdownBorder.Background = Get-Brush "#55FF4D4D"
+            $countdownText.Foreground   = Get-Brush "#FF9B9B"
+            $countdownText.Text         = "紧急警报"
+        } else {
+            $cardBorder.BorderBrush     = Get-Brush "#EEF2BC57"
+            $cardBorder.Background      = Get-Brush "#EC241E11"
+            $statusDot.Fill             = Get-Brush "#F2BC57"
+            $countdownBorder.Background = Get-Brush "#40F2BC57"
+            $countdownText.Foreground   = Get-Brush "#F2BC57"
+            $countdownText.Text         = "立即执行"
+        }
         $mainLineText.Text          = [string]$script:flashAlert.message
         $subLineText.Text           = if ($script:flashAlert.tip) { [string]$script:flashAlert.tip } else { "知微语音实时提醒" }
         return

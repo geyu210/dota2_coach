@@ -5,6 +5,7 @@ import io
 import json
 import sys
 import unittest
+import wave
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +22,10 @@ def make_gsi_packet(
     paused: bool = False,
     hero_name: str = "npc_dota_hero_chen",
     hero_alive: bool = True,
+    health: int = 800,
+    max_health: int = 800,
+    stunned: bool = False,
+    hexed: bool = False,
     has_shard: bool = False,
     gold: int = 500,
     items: dict | None = None,
@@ -40,6 +45,11 @@ def make_gsi_packet(
             "name": hero_name,
             "level": 8,
             "alive": hero_alive,
+            "health": health,
+            "max_health": max_health,
+            "health_percent": int(round((health / max(1, max_health)) * 100)),
+            "stunned": stunned,
+            "hexed": hexed,
             "aghanim_shard": has_shard,
         },
         "items": items or {},
@@ -58,12 +68,17 @@ class CoachRulesIntegrityTest(unittest.TestCase):
         engine = coach_server.CoachEngine(settings_path=None)
         voice_map = engine.voice_map()
 
-        # Every declared Xiaoyi voice file must exist and be a valid WAV
-        self.assertGreaterEqual(len(rules.get("voices", [])), 45)
+        # Every declared Xiaoyi voice file must exist, be a valid WAV, and NOT be truncated!
+        self.assertGreaterEqual(len(rules.get("voices", [])), 50)
         for v in rules["voices"]:
             wav = REPO_ROOT / v["url"]
             self.assertTrue(wav.is_file(), f"Missing Xiaoyi wav: {wav}")
             self.assertTrue(wav.read_bytes().startswith(b"RIFF"), f"Invalid WAV: {wav}")
+            with wave.open(str(wav), "rb") as w:
+                dur = w.getnframes() / float(w.getframerate())
+            self.assertGreaterEqual(dur, 1.35, f"Truncated Xiaoyi wav ({dur:.2f}s): {wav}")
+        with wave.open(str(REPO_ROOT / "assets/xiaoyi/xy_test_voice.wav"), "rb") as w:
+            self.assertGreaterEqual(w.getnframes() / float(w.getframerate()), 3.0)
 
         # Every preset reminder must map to an existing WAV (zero ugly SAPI fallback!)
         for preset_name, preset in rules["presets"].items():
@@ -107,9 +122,9 @@ class CoachEngineBehaviorTest(unittest.TestCase):
         self.assertEqual(engine.active_preset, "chen")
         self.assertTrue(any("陈" in a["message"] for a in alerts))
 
-        # 2. 00:05 control group + 00:48 first camp spawn
+        # 2. Pre-game -00:55 control group + 00:48 first camp spawn
         alerts.clear()
-        engine.process_gsi(make_gsi_packet(5))
+        engine.process_gsi(make_gsi_packet(-55, game_state="DOTA_GAMERULES_STATE_PRE_GAME"))
         self.assertEqual(len(alerts), 1)
         self.assertIn("编队", alerts[0]["message"])
 
@@ -219,6 +234,69 @@ class CoachEngineBehaviorTest(unittest.TestCase):
         engine = coach_server.CoachEngine(settings_path=None, on_alert=lambda a: alerts.append(a))
         engine.process_gsi(make_gsi_packet(500, hero_name="npc_dota_hero_lion"))
         self.assertEqual(alerts, [])
+
+    def test_hero_under_attack_stun_critical_and_bloodslinger_filter(self):
+        alerts = []
+        fake_now = [100.0]
+        engine = coach_server.CoachEngine(
+            settings_path=None,
+            on_alert=lambda a: alerts.append(a),
+            now_fn=lambda: fake_now[0],
+        )
+
+        # Baseline full HP with Bloodslinger ready (cooldown 0)
+        engine.process_gsi(
+            make_gsi_packet(
+                120,
+                health=1000,
+                max_health=1000,
+                items={"slot0": {"name": "item_bloodslinger", "cooldown": 0}},
+            )
+        )
+        alerts.clear()
+
+        # 1. Self-casting Bloodslinger (-100 HP while cooldown jumps 0 -> 18) must NOT false-alarm!
+        fake_now[0] += 0.2
+        engine.process_gsi(
+            make_gsi_packet(
+                120,
+                health=900,
+                max_health=1000,
+                items={"slot0": {"name": "item_bloodslinger", "cooldown": 18}},
+            )
+        )
+        self.assertEqual(alerts, [])
+
+        # 2. Unequipping HP item (max_health 1000 -> 800, health 900 -> 700) must NOT false-alarm!
+        fake_now[0] += 0.5
+        engine.process_gsi(make_gsi_packet(121, health=700, max_health=800))
+        self.assertEqual(alerts, [])
+
+        # 3. Real enemy attack (-150 HP) triggers urgent alert immediately!
+        fake_now[0] += 0.3
+        engine.process_gsi(make_gsi_packet(121, health=550, max_health=800))
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["priority"], "urgent")
+        self.assertEqual(alerts[0]["voiceId"], "xy-hero-attacked")
+
+        # 4. Within 5.5s cooldown, another normal hit does NOT spam
+        alerts.clear()
+        fake_now[0] += 1.0
+        engine.process_gsi(make_gsi_packet(122, health=430, max_health=800))
+        self.assertEqual(alerts, [])
+
+        # 5. Suddenly stunned -> immediate urgent stun alert!
+        fake_now[0] += 0.2
+        engine.process_gsi(make_gsi_packet(122, health=400, max_health=800, stunned=True))
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["voiceId"], "xy-hero-stunned")
+
+        # 6. Drops below 30% HP while taking damage -> urgent critical alert!
+        alerts.clear()
+        fake_now[0] += 1.0
+        engine.process_gsi(make_gsi_packet(123, health=210, max_health=800, stunned=True))
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["voiceId"], "xy-hero-critical")
 
 
 class _MockSocket:

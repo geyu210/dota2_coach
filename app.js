@@ -1,9 +1,10 @@
-const CONFIG_VERSION = 12;
+const CONFIG_VERSION = 13;
 const MATCH_START_SECONDS = -90;
-const INITIAL_REMINDER_SECONDS = 5;
+const INITIAL_REMINDER_SECONDS = -55;
 const MAX_REMINDER_LATE_SECONDS = 18;
-const STORAGE_KEY = "dota2-coach-state-v12";
+const STORAGE_KEY = "dota2-coach-state-v13";
 const LEGACY_STORAGE_KEYS = [
+  "dota2-coach-state-v12",
   "dota2-coach-state-v11",
   "dota2-coach-state-v10",
   "dota2-coach-state-v9",
@@ -109,6 +110,7 @@ const FALLBACK_RULES = {
   version: 11,
   defaultPreset: "chen",
   categories: [
+    { id: "hero_alert", name: "本体挨打预警", description: "英雄被打或被控时立刻警报", defaultEnabled: true },
     { id: "lane_pull", name: "控线拉野", description: "对线期小野拉线窗口", defaultEnabled: true },
     { id: "stack", name: "囤双野", description: "53秒拉双野，避让莲花与经验符", defaultEnabled: true },
     { id: "lotus", name: "抢莲花", description: "提前30秒推线 + 提前10秒占池", defaultEnabled: true },
@@ -1903,7 +1905,13 @@ function renderRecentAlerts(force = false) {
   elements.recentAlertsList.replaceChildren(
     ...alerts.slice(0, 8).map((alert) => {
       const row = document.createElement("div");
-      row.className = `alert-log-row${alert.source === "gsi_rule" ? " is-gsi-rule" : ""}`;
+      row.className = `alert-log-row${
+        alert.priority === "urgent" || alert.source === "gsi_urgent"
+          ? " is-urgent"
+          : alert.source === "gsi_rule"
+            ? " is-gsi-rule"
+            : ""
+      }`;
 
       const timeEl = document.createElement("span");
       timeEl.className = "alert-log-time";
@@ -2669,7 +2677,7 @@ function bindEvents() {
 
 async function loadSharedRules() {
   try {
-    const resp = await fetch("coach-rules.json?v=12", { cache: "no-cache" });
+    const resp = await fetch("coach-rules.json?v=13", { cache: "no-cache" });
     if (resp.ok) {
       const json = await resp.json();
       if (json?.presets?.chen) {
