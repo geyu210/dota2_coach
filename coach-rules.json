@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "defaultPreset": "chen",
   "voicePack": "zh-CN-XiaoyiNeural (晓伊)",
   "voices": [
@@ -43,11 +43,10 @@
     { "id": "xy-wisdom-now", "name": "晓伊 · 经验符马上刷新占点", "url": "assets/xiaoyi/xy_wisdom_now.wav" },
     { "id": "xy-wisdom-14m-chen", "name": "晓伊 · 14分经验符+留魔晶钱", "url": "assets/xiaoyi/xy_wisdom_14m_chen.wav" },
     { "id": "xy-wisdom-14m-supp", "name": "晓伊 · 40秒后14分经验符", "url": "assets/xiaoyi/xy_wisdom_14m_supp.wav" },
-    { "id": "xy-wisdom-21m-prep", "name": "晓伊 · 21分经验符+莲花预告", "url": "assets/xiaoyi/xy_wisdom_21m_prep.wav" },
-    { "id": "xy-wisdom-21m-now", "name": "晓伊 · 21分经验符+莲花占点", "url": "assets/xiaoyi/xy_wisdom_21m_now.wav" },
-    { "id": "xy-wisdom-28m-prep", "name": "晓伊 · 28分经验符集合", "url": "assets/xiaoyi/xy_wisdom_28m_prep.wav" },
-    { "id": "xy-node-15m-chen", "name": "晓伊 · 陈15分魔晶魔方大节点", "url": "assets/xiaoyi/xy_node_15m_chen.wav" },
-    { "id": "xy-node-15m-supp", "name": "晓伊 · 15分魔方魔晶大莲花", "url": "assets/xiaoyi/xy_node_15m_supp.wav" },
+    { "id": "xy-wisdom-21m-prep", "name": "晓伊 · 21分经验符预告", "url": "assets/xiaoyi/xy_wisdom_21m_prep.wav" },
+    { "id": "xy-wisdom-21m-now", "name": "晓伊 · 21分经验符占点", "url": "assets/xiaoyi/xy_wisdom_21m_now.wav" },
+    { "id": "xy-node-15m-chen", "name": "晓伊 · 陈15分魔晶与魔方", "url": "assets/xiaoyi/xy_node_15m_chen.wav" },
+    { "id": "xy-node-15m-supp", "name": "晓伊 · 15分魔方与魔晶", "url": "assets/xiaoyi/xy_node_15m_supp.wav" },
     { "id": "xy-mid-water-prep", "name": "晓伊 · 中路提前推线抢圣水", "url": "assets/xiaoyi/xy_mid_water_prep.wav" },
     { "id": "xy-mid-rune-now", "name": "晓伊 · 中路神符马上刷新", "url": "assets/xiaoyi/xy_mid_rune_now.wav" },
     { "id": "xy-mid-ward", "name": "晓伊 · 中路买假眼争6分符", "url": "assets/xiaoyi/xy_mid_ward.wav" },
@@ -83,13 +82,13 @@
     {
       "id": "lotus",
       "name": "抢莲花",
-      "description": "3/6/9/12/15分钟两段式：提前30秒推线 + 提前10秒占池",
+      "description": "前15分钟（3/6/9/12分）两段式：提前30秒推线 + 提前10秒占池，15分钟后不再提醒",
       "defaultEnabled": true
     },
     {
       "id": "wisdom",
       "name": "抢经验符",
-      "description": "7/14/21分钟两段式：提前40秒推线 + 提前18秒动身占点",
+      "description": "只提醒前3次（7/14/21分钟）两段式：提前35–40秒推线 + 提前18秒动身占点",
       "defaultEnabled": true
     },
     {
@@ -422,8 +421,8 @@
         {
           "seconds": 870,
           "category": "coach_core",
-          "message": "30秒后 15 分钟大节点：魔晶 + 魔方 + 大莲花",
-          "speakText": "三十秒后十五分钟大节点：准备买魔晶招远古，魔方和大莲花同时刷新！",
+          "message": "30秒后 15 分钟大节点：准备买魔晶 + 魔方刷新",
+          "speakText": "三十秒后十五分钟大节点，准备买魔晶招远古，同时魔方刷新！",
           "tip": "7.42 版本魔方 15:00 刷新，提前和队友沟通并准备买魔晶",
           "voiceId": "xy-node-15m-chen"
         },
@@ -437,44 +436,20 @@
           "voiceId": "xy-chen-shard-15"
         },
         {
-          "seconds": 1065,
-          "category": "lotus",
-          "message": "18分钟大莲花即将刷新",
-          "speakText": "莲花马上刷新，立刻占池！",
-          "tip": "顺路经过池子记得拿",
-          "voiceId": "xy-lotus-now"
-        },
-        {
           "seconds": 1225,
           "category": "wisdom",
-          "message": "35秒后 21 分钟经验符 + 莲花双刷新",
-          "speakText": "三十五秒后二十一分钟经验符和莲花双刷新，提前靠拢。",
-          "tip": "21:00 同时刷经验神龛和大莲花",
+          "message": "35秒后 21 分钟第三次经验符，提前靠拢",
+          "speakText": "三十五秒后二十一分钟经验符，提前靠拢准备抢点。",
+          "tip": "21:00 为最后一次定时经验符提醒，之后不再报点打扰团战",
           "voiceId": "xy-wisdom-21m-prep"
         },
         {
           "seconds": 1242,
           "category": "wisdom",
-          "message": "21分钟经验符与莲花马上刷新",
-          "speakText": "二十一分钟经验符和莲花马上刷新，立刻占点！",
-          "tip": "优先保/抢经验符，顺手拿莲花",
+          "message": "21分钟经验符马上刷新，立刻占点",
+          "speakText": "二十一分钟经验符马上刷新，立刻占点！",
+          "tip": "保住或抢下第三次经验符",
           "voiceId": "xy-wisdom-21m-now"
-        },
-        {
-          "seconds": 1645,
-          "category": "wisdom",
-          "message": "35秒后 28 分钟经验符，提前集合视野",
-          "speakText": "三十五秒后二十八分钟经验符，提前集合视野。",
-          "tip": "后期单抓高危期，别孤身去抢",
-          "voiceId": "xy-wisdom-28m-prep"
-        },
-        {
-          "seconds": 1662,
-          "category": "wisdom",
-          "message": "28分钟经验符马上刷新",
-          "speakText": "经验符马上刷新，立刻动身占点！",
-          "tip": "和队友一起控点",
-          "voiceId": "xy-wisdom-now"
         }
       ]
     },
@@ -677,50 +652,26 @@
         {
           "seconds": 870,
           "category": "coach_core",
-          "message": "30秒后 15 分钟节点：大莲花 + 魔晶 + 魔方刷新",
-          "speakText": "三十秒后十五分钟节点，魔方、魔晶和大莲花同时刷新。",
+          "message": "30秒后 15 分钟节点：魔晶 + 魔方刷新",
+          "speakText": "三十秒后十五分钟节点，魔晶和魔方同时刷新。",
           "tip": "7.42 版本魔方 15:00 刷新，看阵容决定打魔方还是推塔",
           "voiceId": "xy-node-15m-supp"
         },
         {
-          "seconds": 1065,
-          "category": "lotus",
-          "message": "18分钟大莲花即将刷新",
-          "speakText": "莲花马上刷新，立刻占池！",
-          "tip": "顺路收取",
-          "voiceId": "xy-lotus-now"
-        },
-        {
           "seconds": 1225,
           "category": "wisdom",
-          "message": "35秒后 21 分钟经验符 + 莲花双刷新",
-          "speakText": "三十五秒后二十一分钟经验符和莲花双刷新，提前靠拢。",
-          "tip": "提前做好视野",
+          "message": "35秒后 21 分钟第三次经验符，提前靠拢",
+          "speakText": "三十五秒后二十一分钟经验符，提前靠拢准备抢点。",
+          "tip": "21:00 为最后一次定时经验符提醒",
           "voiceId": "xy-wisdom-21m-prep"
         },
         {
           "seconds": 1242,
           "category": "wisdom",
-          "message": "21分钟经验符与莲花马上刷新",
-          "speakText": "二十一分钟经验符和莲花马上刷新，立刻占点！",
-          "tip": "优先保/抢经验符",
+          "message": "21分钟经验符马上刷新，立刻占点",
+          "speakText": "二十一分钟经验符马上刷新，立刻占点！",
+          "tip": "保住或抢下第三次经验符",
           "voiceId": "xy-wisdom-21m-now"
-        },
-        {
-          "seconds": 1645,
-          "category": "wisdom",
-          "message": "35秒后 28 分钟经验符，提前集合",
-          "speakText": "三十五秒后二十八分钟经验符，提前集合视野。",
-          "tip": "注意别单人走黑区被抓",
-          "voiceId": "xy-wisdom-28m-prep"
-        },
-        {
-          "seconds": 1662,
-          "category": "wisdom",
-          "message": "28分钟经验符马上刷新",
-          "speakText": "经验符马上刷新，立刻动身占点！",
-          "tip": "控好经验点",
-          "voiceId": "xy-wisdom-now"
         }
       ]
     },
@@ -852,7 +803,7 @@
           "seconds": 870,
           "category": "coach_core",
           "message": "30秒后 15 分钟魔方与魔晶节点",
-          "speakText": "三十秒后十五分钟节点，魔方、魔晶和大莲花同时刷新。",
+          "speakText": "三十秒后十五分钟节点，魔晶和魔方同时刷新。",
           "tip": "7.42 版本魔方 15:00 刷新，提前留状态",
           "voiceId": "xy-node-15m-supp"
         }

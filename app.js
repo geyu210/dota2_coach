@@ -1,9 +1,10 @@
-const CONFIG_VERSION = 13;
+const CONFIG_VERSION = 14;
 const MATCH_START_SECONDS = -90;
 const INITIAL_REMINDER_SECONDS = -55;
 const MAX_REMINDER_LATE_SECONDS = 18;
-const STORAGE_KEY = "dota2-coach-state-v13";
+const STORAGE_KEY = "dota2-coach-state-v14";
 const LEGACY_STORAGE_KEYS = [
+  "dota2-coach-state-v13",
   "dota2-coach-state-v12",
   "dota2-coach-state-v11",
   "dota2-coach-state-v10",
@@ -146,10 +147,10 @@ const FALLBACK_RULES = {
         { seconds: 763, category: "stack", message: "宝宝顺手囤一波远古野", speakText: "宝宝顺手囤一波远古野", tip: "15分钟魔晶后直接收远古", voiceId: "" },
         { seconds: 800, category: "wisdom", message: "40秒后 14 分钟经验符！同时留 1400 块买魔晶", speakText: "四十秒后十四分钟经验符，立刻提前走位，同时留好一千四买十五分钟魔晶", tip: "提前动身且留够魔晶钱", voiceId: "" },
         { seconds: 822, category: "wisdom", message: "14分钟经验符马上刷新，立刻抢点", speakText: "经验符马上刷新，请注意！立刻抢点", tip: "抢点拉开经验差", voiceId: "builtin-wisdom-soon" },
-        { seconds: 870, category: "coach_core", message: "30秒后 15 分钟大节点：魔晶 + 魔方 + 大莲花", speakText: "三十秒后十五分钟大节点，准备准时买魔晶招远古，同时大莲花和魔方刷新", tip: "7.42 版本魔方 15:00 刷新", voiceId: "" },
-        { seconds: 895, category: "coach_core", message: "15分钟到！立刻买魔晶招远古黑龙或花岗岩傀儡", speakText: "十五分钟到了，立刻买魔晶招远古怪", tip: "陈中期攻城质变点", voiceId: "" },
-        { seconds: 1225, category: "wisdom", message: "35秒后 21 分钟经验符 + 莲花双刷新", speakText: "三十五秒后二十一分钟经验符和莲花双刷新，提前靠拢", tip: "提前占视野", voiceId: "" },
-        { seconds: 1242, category: "wisdom", message: "21分钟经验符与莲花马上刷新", speakText: "二十一分钟经验符和莲花马上刷新，请注意", tip: "优先控经验符", voiceId: "" },
+        { seconds: 870, category: "coach_core", message: "30秒后 15 分钟大节点：准备买魔晶 + 魔方刷新", speakText: "三十秒后十五分钟大节点，准备买魔晶招远古，同时魔方刷新！", tip: "7.42 版本魔方 15:00 刷新", voiceId: "xy-node-15m-chen" },
+        { seconds: 895, category: "coach_core", message: "15分钟到！立刻买魔晶招远古黑龙或花岗岩傀儡", speakText: "十五分钟到！立刻买魔晶招远古怪！", tip: "陈中期攻城质变点", voiceId: "xy-chen-shard-15" },
+        { seconds: 1225, category: "wisdom", message: "35秒后 21 分钟第三次经验符，提前靠拢", speakText: "三十五秒后二十一分钟经验符，提前靠拢准备抢点。", tip: "21:00 最后一次经验符提醒", voiceId: "xy-wisdom-21m-prep" },
+        { seconds: 1242, category: "wisdom", message: "21分钟经验符马上刷新，立刻占点", speakText: "二十一分钟经验符马上刷新，立刻占点！", tip: "抢下第三次经验符", voiceId: "xy-wisdom-21m-now" },
       ],
     },
     support: {
@@ -174,7 +175,9 @@ const FALLBACK_RULES = {
         { seconds: 710, category: "lotus", message: "莲花与赏金符马上刷新", speakText: "莲花马上刷新", tip: "收花与赏金", voiceId: "builtin-lotus" },
         { seconds: 800, category: "wisdom", message: "40秒后 14 分钟经验符！提前集合抢点", speakText: "四十秒后十四分钟经验符，提前动身占点", tip: "提前 40 秒走过去", voiceId: "" },
         { seconds: 822, category: "wisdom", message: "14分钟经验符马上刷新，立刻抢点", speakText: "经验符马上刷新，请注意", tip: "站圈抢经验", voiceId: "builtin-wisdom-soon" },
-        { seconds: 870, category: "coach_core", message: "30秒后 15 分钟节点：大莲花 + 魔晶 + 魔方刷新", speakText: "三十秒后十五分钟节点，大莲花、魔晶和魔方刷新", tip: "7.42 魔方 15:00 刷新", voiceId: "" },
+        { seconds: 870, category: "coach_core", message: "30秒后 15 分钟节点：魔晶 + 魔方刷新", speakText: "三十秒后十五分钟节点，魔晶和魔方同时刷新。", tip: "7.42 魔方 15:00 刷新", voiceId: "xy-node-15m-supp" },
+        { seconds: 1225, category: "wisdom", message: "35秒后 21 分钟第三次经验符，提前靠拢", speakText: "三十五秒后二十一分钟经验符，提前靠拢准备抢点。", tip: "21:00 最后一次经验符提醒", voiceId: "xy-wisdom-21m-prep" },
+        { seconds: 1242, category: "wisdom", message: "21分钟经验符马上刷新，立刻占点", speakText: "二十一分钟经验符马上刷新，立刻占点！", tip: "抢下第三次经验符", voiceId: "xy-wisdom-21m-now" },
       ],
     },
     mid: {
@@ -2677,7 +2680,7 @@ function bindEvents() {
 
 async function loadSharedRules() {
   try {
-    const resp = await fetch("coach-rules.json?v=13", { cache: "no-cache" });
+    const resp = await fetch("coach-rules.json?v=14", { cache: "no-cache" });
     if (resp.ok) {
       const json = await resp.json();
       if (json?.presets?.chen) {

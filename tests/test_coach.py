@@ -88,6 +88,11 @@ class CoachRulesIntegrityTest(unittest.TestCase):
                 self.assertIn(item["category"], cat_ids)
                 if item["category"] in ("lane_pull", "stack"):
                     self.assertGreaterEqual(item["seconds"], 45)
+                    self.assertLessEqual(item["seconds"], 900, f"No pull/stack after 15m: {preset_name} {item}")
+                if item["category"] == "lotus":
+                    self.assertLessEqual(item["seconds"], 900, f"No lotus after 15m: {preset_name} {item}")
+                if item["category"] == "wisdom":
+                    self.assertLessEqual(item["seconds"], 1260, f"No wisdom after 21m: {preset_name} {item}")
                 voice_id = item.get("voiceId", "")
                 self.assertTrue(voice_id, f"Missing voiceId on {preset_name} {item['seconds']}s")
                 self.assertIn(voice_id, voice_map)
