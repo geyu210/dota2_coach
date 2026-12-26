@@ -1974,3 +1974,13 @@ button:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+.compact-select {
+  width: auto;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 0.82rem;
+  border-color: rgba(104, 199, 216, 0.45);
+  background: #171a16;
+  color: var(--ink);
+}

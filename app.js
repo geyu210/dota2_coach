@@ -1,9 +1,10 @@
-const CONFIG_VERSION = 11;
+const CONFIG_VERSION = 12;
 const MATCH_START_SECONDS = -90;
 const INITIAL_REMINDER_SECONDS = 5;
 const MAX_REMINDER_LATE_SECONDS = 18;
-const STORAGE_KEY = "dota2-coach-state-v11";
+const STORAGE_KEY = "dota2-coach-state-v12";
 const LEGACY_STORAGE_KEYS = [
+  "dota2-coach-state-v11",
   "dota2-coach-state-v10",
   "dota2-coach-state-v9",
   "dota2-coach-state-v8",
@@ -262,6 +263,10 @@ const elements = {
   pcAudioSwitchLabel: document.querySelector("#pcAudioSwitchLabel"),
   pcAudioSwitch: document.querySelector("#pcAudioSwitch"),
   pcAudioSwitchText: document.querySelector("#pcAudioSwitchText"),
+  overlaySwitchLabel: document.querySelector("#overlaySwitchLabel"),
+  overlaySwitch: document.querySelector("#overlaySwitch"),
+  overlaySwitchText: document.querySelector("#overlaySwitchText"),
+  overlayPositionSelect: document.querySelector("#overlayPositionSelect"),
   testVoiceButton: document.querySelector("#testVoiceButton"),
   simulateChenButton: document.querySelector("#simulateChenButton"),
   presetSubtitle: document.querySelector("#presetSubtitle"),
@@ -1385,8 +1390,8 @@ async function handleTestVoice() {
     }
   }
   enqueueSpeech({
-    voiceId: "builtin-wisdom-soon",
-    speakText: "大圣你好，网页语音教练正常，陈的前十五分钟节奏已就绪",
+    voiceId: "xy-test-voice",
+    speakText: "大圣你好，知微已就绪，陈的前十五分钟节奏已开启。",
     message: "网页语音测试正常",
     forceBrowser: true,
   });
@@ -1585,8 +1590,23 @@ function sortedVoicesByName(voices) {
   return [...voices].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function allBuiltinVoices() {
+  const fromRules = (state.rules.voices || [])
+    .filter((v) => v && v.id && v.url)
+    .map((v) => ({
+      id: String(v.id),
+      name: String(v.name || v.id),
+      type: "audio/wav",
+      url: String(v.url),
+      builtin: true,
+    }));
+  const seen = new Set(fromRules.map((v) => v.id));
+  const legacy = BUNDLED_VOICES.filter((v) => !seen.has(v.id));
+  return [...fromRules, ...legacy];
+}
+
 async function deleteVoice(id) {
-  if (BUNDLED_VOICES.some((voice) => voice.id === id)) {
+  if (allBuiltinVoices().some((voice) => voice.id === id)) {
     showInlineMessage("项目内置语音不能删除");
     return;
   }
@@ -1635,7 +1655,7 @@ async function importConfigFile(file) {
       throw new Error("配置文件里没有可用提醒");
     }
     const customVoices = voices.filter((voice) => voice.dataUrl);
-    state.voices = sortedVoicesByName([...BUNDLED_VOICES, ...customVoices]);
+    state.voices = sortedVoicesByName([...allBuiltinVoices(), ...customVoices]);
     const voiceIds = new Set(state.voices.map((voice) => voice.id));
     state.reminders = reminders.map((reminder) => ({
       ...reminder,
@@ -1673,13 +1693,15 @@ function renderGsiBar() {
   elements.gsiStrip.classList.toggle("is-online", online);
   elements.gsiStrip.classList.toggle("is-in-match", Boolean(online && gsi?.inMatch));
   elements.pcAudioSwitchLabel.hidden = !online;
+  elements.overlaySwitchLabel.hidden = !online;
+  elements.overlayPositionSelect.hidden = !online;
   elements.simulateChenButton.hidden = !online;
 
   if (!online) {
     elements.modeBadge.textContent = "纯网页模式";
     elements.gsiStatusTitle.textContent = "纯网页手动计时模式";
     elements.gsiStatusDetail.textContent =
-      "在 Windows 11 双击 win11/2_启动语音教练.bat 即可自动同步 Dota 2 时钟、暂停与陈魔晶提醒。";
+      "在 Windows 11 双击 win11/2_启动语音教练.bat 即可自动同步 Dota 2 时钟、开启晓伊人声与游戏内透明浮窗。";
     elements.gsiTelemetry.hidden = true;
     elements.manualControlsWrap.classList.remove("is-gsi-override");
     return;
@@ -1687,8 +1709,17 @@ function renderGsiBar() {
 
   const pcAudioOn = gsi?.settings?.pcAudioEnabled !== false;
   elements.pcAudioSwitch.checked = pcAudioOn;
-  elements.pcAudioSwitchText.textContent = pcAudioOn ? "电脑后台播报已开" : "电脑后台播报已关";
+  elements.pcAudioSwitchText.textContent = pcAudioOn ? "晓伊后台播报" : "后台播报已关";
   elements.pcAudioSwitchLabel.classList.toggle("is-off", !pcAudioOn);
+
+  const overlayOn = gsi?.settings?.overlayEnabled !== false;
+  elements.overlaySwitch.checked = overlayOn;
+  elements.overlaySwitchText.textContent = overlayOn ? "游戏内浮窗已开" : "游戏内浮窗已关";
+  elements.overlaySwitchLabel.classList.toggle("is-off", !overlayOn);
+  const overlayPos = gsi?.settings?.overlayPosition || "top-right";
+  if (document.activeElement !== elements.overlayPositionSelect) {
+    elements.overlayPositionSelect.value = overlayPos;
+  }
 
   if (gsi?.inMatch) {
     elements.modeBadge.textContent = "Win11 GSI 实时联动";
@@ -2520,6 +2551,12 @@ function bindEvents() {
   elements.pcAudioSwitch.addEventListener("change", () => {
     pushCoachSettings({ pcAudioEnabled: elements.pcAudioSwitch.checked });
   });
+  elements.overlaySwitch.addEventListener("change", () => {
+    pushCoachSettings({ overlayEnabled: elements.overlaySwitch.checked });
+  });
+  elements.overlayPositionSelect.addEventListener("change", () => {
+    pushCoachSettings({ overlayPosition: elements.overlayPositionSelect.value });
+  });
   elements.testVoiceButton.addEventListener("click", handleTestVoice);
   elements.simulateChenButton.addEventListener("click", handleSimulateChen);
 
@@ -2632,7 +2669,7 @@ function bindEvents() {
 
 async function loadSharedRules() {
   try {
-    const resp = await fetch("coach-rules.json?v=11", { cache: "no-cache" });
+    const resp = await fetch("coach-rules.json?v=12", { cache: "no-cache" });
     if (resp.ok) {
       const json = await resp.json();
       if (json?.presets?.chen) {
@@ -2655,9 +2692,9 @@ async function init() {
   saveState();
 
   try {
-    state.voices = sortedVoicesByName([...BUNDLED_VOICES, ...(await getAllVoices())]);
+    state.voices = sortedVoicesByName([...allBuiltinVoices(), ...(await getAllVoices())]);
   } catch {
-    state.voices = sortedVoicesByName(BUNDLED_VOICES);
+    state.voices = sortedVoicesByName(allBuiltinVoices());
   }
 
   setPickerSeconds("sync", MATCH_START_SECONDS);

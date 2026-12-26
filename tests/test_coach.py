@@ -55,19 +55,38 @@ class CoachRulesIntegrityTest(unittest.TestCase):
         self.assertIn("mid", rules["presets"])
 
         cat_ids = {c["id"] for c in rules["categories"]}
+        engine = coach_server.CoachEngine(settings_path=None)
+        voice_map = engine.voice_map()
+
+        # Every declared Xiaoyi voice file must exist and be a valid WAV
+        self.assertGreaterEqual(len(rules.get("voices", [])), 45)
+        for v in rules["voices"]:
+            wav = REPO_ROOT / v["url"]
+            self.assertTrue(wav.is_file(), f"Missing Xiaoyi wav: {wav}")
+            self.assertTrue(wav.read_bytes().startswith(b"RIFF"), f"Invalid WAV: {wav}")
+
+        # Every preset reminder must map to an existing WAV (zero ugly SAPI fallback!)
         for preset_name, preset in rules["presets"].items():
             reminders = preset["reminders"]
             self.assertGreaterEqual(len(reminders), 10, preset_name)
             for item in reminders:
                 self.assertIn(item["category"], cat_ids)
-                # Ensure no bogus 00:35 pull before 01:00 creep spawn!
                 if item["category"] in ("lane_pull", "stack"):
                     self.assertGreaterEqual(item["seconds"], 45)
                 voice_id = item.get("voiceId", "")
-                if voice_id:
-                    self.assertIn(voice_id, coach_server.VOICE_ID_TO_FILE)
-                    wav = REPO_ROOT / coach_server.VOICE_ID_TO_FILE[voice_id]
-                    self.assertTrue(wav.is_file(), f"Missing wav for {voice_id}: {wav}")
+                self.assertTrue(voice_id, f"Missing voiceId on {preset_name} {item['seconds']}s")
+                self.assertIn(voice_id, voice_map)
+                wav = REPO_ROOT / voice_map[voice_id]
+                self.assertTrue(wav.is_file(), f"Missing wav for {voice_id}: {wav}")
+
+        # Every GSI rule and save item must map to an existing Xiaoyi WAV
+        for key, vid in rules["systemVoices"].items():
+            self.assertTrue((REPO_ROOT / voice_map[vid]).is_file(), key)
+        for item_id, vid in rules["saveItemVoices"].items():
+            self.assertTrue((REPO_ROOT / voice_map[vid]).is_file(), item_id)
+        for rname in ("magicStickCheck", "chenShardAlert", "bloodslingerSell", "unspentGold"):
+            vid = rules["gsiRules"][rname]["voiceId"]
+            self.assertTrue((REPO_ROOT / voice_map[vid]).is_file(), rname)
 
 
 class CoachEngineBehaviorTest(unittest.TestCase):
@@ -272,16 +291,22 @@ class CoachHttpServerTest(unittest.TestCase):
             self.assertEqual(st["gold"], 1100)
             self.assertGreaterEqual(len(st["upcoming"]), 1)
 
-            # POST /api/settings toggles category
+            # POST /api/settings toggles category and overlay settings
             status, raw_st2 = req_http(
                 "POST",
                 "/api/settings",
-                {"preset": "mid", "categories": {"lane_pull": False}},
+                {
+                    "preset": "mid",
+                    "categories": {"lane_pull": False},
+                    "overlayEnabled": True,
+                    "overlayPosition": "top-center",
+                },
             )
             self.assertEqual(status, 200)
             st2 = json.loads(raw_st2.decode("utf-8"))
             self.assertEqual(st2["activePreset"], "mid")
             self.assertFalse(st2["settings"]["categories"]["lane_pull"])
+            self.assertEqual(st2["settings"]["overlayPosition"], "top-center")
 
             # POST /api/test-voice works
             status, raw_tv = req_http("POST", "/api/test-voice", {})

@@ -15,7 +15,7 @@
         : "reminder";
     </script>
     <link rel="icon" href="assets/lane-map.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=20" />
+    <link rel="stylesheet" href="styles.css?v=22" />
   </head>
   <body>
     <main class="app-shell">
@@ -69,6 +69,15 @@
               <input id="pcAudioSwitch" type="checkbox" checked />
               <span id="pcAudioSwitchText">电脑后台播报</span>
             </label>
+            <label class="switch compact-switch" id="overlaySwitchLabel" hidden>
+              <input id="overlaySwitch" type="checkbox" checked />
+              <span id="overlaySwitchText">游戏内浮窗已开</span>
+            </label>
+            <select class="compact-select" id="overlayPositionSelect" aria-label="游戏浮窗位置" hidden>
+              <option value="top-right">浮窗：右上角</option>
+              <option value="top-center">浮窗：顶部居中</option>
+              <option value="top-left">浮窗：左上角</option>
+            </select>
             <button class="secondary-button compact-btn" id="testVoiceButton" type="button">试听语音</button>
             <button class="ghost-button compact-btn" id="simulateChenButton" type="button" hidden>演练陈对局</button>
           </div>
@@ -476,6 +485,6 @@
       </button>
     </div>
 
-    <script src="app.js?v=21" defer></script>
+    <script src="app.js?v=22" defer></script>
   </body>
 </html>

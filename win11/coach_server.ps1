@@ -34,6 +34,13 @@ $voiceFileMap = @{
     "builtin-wisdom-spawned"= "assets\经验符已经刷新.wav"
     "builtin-bounty-soon"   = "assets\赏金符快刷新.wav"
 }
+if ($rules.voices) {
+    foreach ($v in $rules.voices) {
+        if ($v.id -and $v.url) {
+            $voiceFileMap[[string]$v.id] = ([string]$v.url -replace "/", "\")
+        }
+    }
+}
 
 $heroNames = @{
     "npc_dota_hero_chen"         = "陈 (Chen)"
@@ -59,11 +66,13 @@ foreach ($cat in $rules.categories) {
 }
 
 $settings = @{
-    preset         = [string]$rules.defaultPreset
-    categories     = $defaultCats
-    autoDetectChen = $true
-    autoDetectMid  = $false
-    pcAudioEnabled = $true
+    preset          = [string]$rules.defaultPreset
+    categories      = $defaultCats
+    autoDetectChen  = $true
+    autoDetectMid   = $false
+    pcAudioEnabled  = $true
+    overlayEnabled  = $true
+    overlayPosition = "top-right"
 }
 
 if (Test-Path -LiteralPath $settingsPath) {
@@ -82,6 +91,8 @@ if (Test-Path -LiteralPath $settingsPath) {
         if ($null -ne $saved.autoDetectChen) { $settings.autoDetectChen = [bool]$saved.autoDetectChen }
         if ($null -ne $saved.autoDetectMid) { $settings.autoDetectMid = [bool]$saved.autoDetectMid }
         if ($null -ne $saved.pcAudioEnabled) { $settings.pcAudioEnabled = [bool]$saved.pcAudioEnabled }
+        if ($null -ne $saved.overlayEnabled) { $settings.overlayEnabled = [bool]$saved.overlayEnabled }
+        if ($saved.overlayPosition -in @("top-right", "top-left", "top-center")) { $settings.overlayPosition = [string]$saved.overlayPosition }
     } catch {}
 }
 
@@ -308,8 +319,8 @@ function Process-GsiPayload($Payload) {
             $state.activePreset = "chen"
             if ($state.matchSynced) { Mark-PastReminders $clockTime }
             $null = Emit-Alert -Message "已识别英雄：陈 (Chen)，自动开启陈专属前15分钟节奏与魔晶提醒" `
-                -SpeakText "已识别英雄陈，自动开启前十五分钟拉野、莲花、经验符与十五分钟魔晶提醒" `
-                -Category "coach_core" -Tip "15分钟准时留1400买魔晶招远古怪" -VoiceId "" -Source "gsi_auto"
+                -SpeakText "已识别英雄陈，自动开启前十五分钟拉野、莲花、经验符与魔晶提醒。" `
+                -Category "coach_core" -Tip "15分钟准时留1400买魔晶招远古怪" -VoiceId "xy-chen-detected" -Source "gsi_auto"
         }
     }
 
@@ -370,9 +381,13 @@ function Process-GsiPayload($Payload) {
                     if (-not $state.firedGsi.Contains($rk)) {
                         $null = $state.firedGsi.Add($rk)
                         $cn = [string]$rules.saveItems.PSObject.Properties[$s].Value
+                        $saveVid = ""
+                        if ($rules.saveItemVoices -and $rules.saveItemVoices.PSObject.Properties[$s]) {
+                            $saveVid = [string]$rules.saveItemVoices.PSObject.Properties[$s].Value
+                        }
                         $msg = "刚买出$($cn)，立刻放到最顺手的急救快捷键"
                         $null = Emit-Alert -Message $msg -SpeakText $msg -Category "coach_core" `
-                            -Tip "固定急救格肌肉记忆，避免打团按漏保命装" -VoiceId "" -Source "gsi_rule"
+                            -Tip "固定急救格肌肉记忆，避免打团按漏保命装" -VoiceId $saveVid -Source "gsi_rule"
                     }
                 }
             }
@@ -384,8 +399,8 @@ function Process-GsiPayload($Payload) {
             $null = $state.firedGsi.Add("magic_stick")
             if (-not $hasStick) {
                 $null = Emit-Alert -Message "对线换血频繁，记得补一个两百块魔棒" `
-                    -SpeakText "对线换血频繁，记得补一个两百块魔棒" -Category "coach_core" `
-                    -Tip "200块魔棒对线容错率极高" -VoiceId "" -Source "gsi_rule"
+                    -SpeakText "对线换血频繁，记得补一个两百块魔棒。" -Category "coach_core" `
+                    -Tip "200块魔棒对线容错率极高" -VoiceId "xy-gsi-magic-stick" -Source "gsi_rule"
             }
         }
 
@@ -394,16 +409,16 @@ function Process-GsiPayload($Payload) {
             $state.shardAlertCount += 1
             $state.lastShardAlertClock = $clockTime
             $null = Emit-Alert -Message "15分钟已到且钱够1400，立刻买魔晶招远古怪！" `
-                -SpeakText "十五分钟已到，钱够一千四了，立刻买魔晶招远古怪" -Category "coach_core" `
-                -Tip "黑龙和花岗岩傀儡是陈中期质变点" -VoiceId "" -Source "gsi_rule"
+                -SpeakText "钱够一千四了，立刻买魔晶招远古怪！" -Category "coach_core" `
+                -Tip "黑龙和花岗岩傀儡是陈中期质变点" -VoiceId "xy-gsi-chen-shard" -Source "gsi_rule"
         }
 
         # 4. Bloodslinger sell after 22:00
         if ((-not $state.firedGsi.Contains("bloodslinger_sell")) -and ($state.activePreset -in @("chen", "support")) -and $clockTime -ge 1320 -and ($mainItems -contains "item_bloodslinger")) {
             $null = $state.firedGsi.Add("bloodslinger_sell")
             $null = Emit-Alert -Message "已过22分钟，考虑卖掉血腥榴弹腾格子并避免自伤" `
-                -SpeakText "已经过了二十二分钟，考虑卖掉血腥榴弹腾格子，避免后期自伤" -Category "coach_core" `
-                -Tip "后期收益低且易自伤" -VoiceId "" -Source "gsi_rule"
+                -SpeakText "过了二十二分钟，记得卖掉血腥榴弹防自伤。" -Category "coach_core" `
+                -Tip "后期收益低且易自伤" -VoiceId "xy-gsi-bloodslinger" -Source "gsi_rule"
         }
 
         # 5. Unspent gold > 2500
@@ -413,8 +428,8 @@ function Process-GsiPayload($Payload) {
                 $state.lastUnspentGoldClock = $clockTime
                 $state.highGoldSinceClock = $null
                 $msg = "兜里闲钱已有 $($state.gold) 块，记得及时买保命装或团队光环"
-                $null = Emit-Alert -Message $msg -SpeakText "兜里闲钱超过两千五了，记得及时变现保命装或团队光环" `
-                    -Category "coach_core" -Tip "优先换成大绿鞋、赤红甲、微光或永恒之盘" -VoiceId "" -Source "gsi_rule"
+                $null = Emit-Alert -Message $msg -SpeakText "兜里闲钱超过两千五了，记得买保命装或团队光环。" `
+                    -Category "coach_core" -Tip "优先换成大绿鞋、赤红甲、微光或永恒之盘" -VoiceId "xy-gsi-unspent-gold" -Source "gsi_rule"
             }
         } else {
             $state.highGoldSinceClock = $null
@@ -640,6 +655,8 @@ try {
                         if ($null -ne $patch.autoDetectChen) { $settings.autoDetectChen = [bool]$patch.autoDetectChen }
                         if ($null -ne $patch.autoDetectMid) { $settings.autoDetectMid = [bool]$patch.autoDetectMid }
                         if ($null -ne $patch.pcAudioEnabled) { $settings.pcAudioEnabled = [bool]$patch.pcAudioEnabled }
+                        if ($null -ne $patch.overlayEnabled) { $settings.overlayEnabled = [bool]$patch.overlayEnabled }
+                        if ($patch.overlayPosition -in @("top-right", "top-left", "top-center")) { $settings.overlayPosition = [string]$patch.overlayPosition }
                         Save-Settings
                     } catch {}
                 }
@@ -650,9 +667,9 @@ try {
             }
 
             if ($method -eq "POST" -and $pathOnly -eq "/api/test-voice") {
-                $alert = Emit-Alert -Message "语音教练测试正常，陈与边路前15分钟节奏已就绪！" `
-                    -SpeakText "大圣你好，知微语音教练测试正常，陈的前十五分钟节奏已就绪" `
-                    -Category "coach_core" -Tip "进 Dota 2 对局后将自动对时与暂停" -VoiceId "" -Source "test"
+                $alert = Emit-Alert -Message "语音教练测试正常（晓伊高清人声），陈与边路前15分钟节奏已就绪！" `
+                    -SpeakText "大圣你好，知微已就绪，陈的前十五分钟节奏已开启。" `
+                    -Category "coach_core" -Tip "进 Dota 2（无边框窗口）对局后自动同步与浮窗显示" -VoiceId "xy-test-voice" -Source "test"
                 $json = (@{ ok = $true; alert = $alert }) | ConvertTo-Json -Depth 6
                 $respBytes = [System.Text.Encoding]::UTF8.GetBytes($json)
                 Send-HttpResponse $stream 200 "OK" "application/json; charset=utf-8" $respBytes

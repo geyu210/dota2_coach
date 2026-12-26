@@ -144,10 +144,19 @@ def extract_items(items_payload: Any) -> Dict[str, List[str]]:
 class AudioSpeaker:
     """Thread-safe queued audio player supporting Windows 11 WAV + TTS and macOS fallback."""
 
-    def __init__(self, repo_root: Path, enabled: bool = True, silent_mode: bool = False):
+    def __init__(
+        self,
+        repo_root: Path,
+        enabled: bool = True,
+        silent_mode: bool = False,
+        extra_voices: Optional[Dict[str, str]] = None,
+    ):
         self.repo_root = repo_root
         self.enabled = enabled
         self.silent_mode = silent_mode
+        self.voice_map = dict(VOICE_ID_TO_FILE)
+        if extra_voices:
+            self.voice_map.update(extra_voices)
         self._queue: "queue.Queue[Optional[Dict[str, str]]]" = queue.Queue()
         self._stop_event = threading.Event()
         self._ps_proc: Optional[subprocess.Popen] = None
@@ -162,7 +171,7 @@ class AudioSpeaker:
         if self.silent_mode or not self.enabled:
             return
         wav_path = ""
-        rel = VOICE_ID_TO_FILE.get(voice_id or "")
+        rel = self.voice_map.get(voice_id or "")
         if rel:
             candidate = self.repo_root / rel
             if candidate.is_file():
@@ -318,6 +327,8 @@ class CoachEngine:
             "autoDetectChen": True,
             "autoDetectMid": False,
             "pcAudioEnabled": True,
+            "overlayEnabled": True,
+            "overlayPosition": "top-right",
         }
         self._load_settings()
 
@@ -374,6 +385,10 @@ class CoachEngine:
                     self.settings["autoDetectMid"] = bool(saved["autoDetectMid"])
                 if "pcAudioEnabled" in saved:
                     self.settings["pcAudioEnabled"] = bool(saved["pcAudioEnabled"])
+                if "overlayEnabled" in saved:
+                    self.settings["overlayEnabled"] = bool(saved["overlayEnabled"])
+                if saved.get("overlayPosition") in ("top-right", "top-left", "top-center"):
+                    self.settings["overlayPosition"] = saved["overlayPosition"]
         except Exception:
             pass
 
@@ -473,18 +488,30 @@ class CoachEngine:
                 self.settings["autoDetectMid"] = bool(patch["autoDetectMid"])
             if "pcAudioEnabled" in patch:
                 self.settings["pcAudioEnabled"] = bool(patch["pcAudioEnabled"])
+            if "overlayEnabled" in patch:
+                self.settings["overlayEnabled"] = bool(patch["overlayEnabled"])
+            if patch.get("overlayPosition") in ("top-right", "top-left", "top-center"):
+                self.settings["overlayPosition"] = patch["overlayPosition"]
 
             self._save_settings()
             return self.get_state()
 
+    def voice_map(self) -> Dict[str, str]:
+        mapping = dict(VOICE_ID_TO_FILE)
+        for v in self.rules.get("voices", []):
+            if isinstance(v, dict) and v.get("id") and v.get("url"):
+                mapping[str(v["id"])] = str(v["url"])
+        return mapping
+
     def trigger_test_voice(self) -> Dict[str, Any]:
         with self.lock:
+            sys_voices = self.rules.get("systemVoices", {})
             return self._emit_alert(
-                message="语音教练测试正常，陈与边路前15分钟节奏已就绪！",
-                speak_text="大圣你好，知微语音教练测试正常，陈的前十五分钟节奏已就绪",
+                message="语音教练测试正常（晓伊高清人声），陈与边路前15分钟节奏已就绪！",
+                speak_text="大圣你好，知微已就绪，陈的前十五分钟节奏已开启。",
                 category="coach_core",
-                tip="打开 Dota 2 进入对局后会自动同步游戏时钟并响应暂停",
-                voice_id="",
+                tip="打开 Dota 2（无边框窗口）进局后将自动对时、暂停并在右上角浮窗显示倒计时",
+                voice_id=str(sys_voices.get("testVoice") or "xy-test-voice"),
                 source="test",
             )
 
@@ -509,12 +536,14 @@ class CoachEngine:
                 if self.match_synced:
                     self._mark_past_reminders_fired(self.clock_time)
             if hero_name == "npc_dota_hero_chen":
+                sys_voices = self.rules.get("systemVoices", {})
                 emitted.append(
                     self._emit_alert(
                         message="已识别英雄：陈 (Chen)，自动开启陈专属前15分钟节奏与魔晶提醒",
-                        speak_text="已识别英雄陈，自动开启前十五分钟拉野、莲花、经验符与十五分钟魔晶提醒",
+                        speak_text="已识别英雄陈，自动开启前十五分钟拉野、莲花、经验符与魔晶提醒。",
                         category="coach_core",
                         tip="记得开局看阵容补 200 块魔棒，15 分钟准时买魔晶招远古怪",
+                        voice_id=str(sys_voices.get("chenDetected") or "xy-chen-detected"),
                         source="gsi_auto",
                     )
                 )
@@ -546,12 +575,14 @@ class CoachEngine:
                         continue
                     self.fired_gsi_keys.add(rule_key)
                     item_cn = save_items_map[item_id]
+                    save_voices = self.rules.get("saveItemVoices", {})
                     emitted.append(
                         self._emit_alert(
                             message=rule.get("messageTemplate", "").format(item=item_cn),
                             speak_text=rule.get("speakTemplate", "").format(item=item_cn),
                             category=rule.get("category", "coach_core"),
                             tip=rule.get("tip", ""),
+                            voice_id=str(save_voices.get(item_id) or ""),
                             source="gsi_rule",
                         )
                     )
@@ -583,6 +614,7 @@ class CoachEngine:
                         speak_text=stick_rule.get("speakText", stick_rule["message"]),
                         category=stick_rule.get("category", "coach_core"),
                         tip=stick_rule.get("tip", ""),
+                        voice_id=str(stick_rule.get("voiceId") or ""),
                         source="gsi_rule",
                     )
                 )
@@ -609,6 +641,7 @@ class CoachEngine:
                     speak_text=shard_rule.get("speakText", shard_rule["message"]),
                     category=shard_rule.get("category", "coach_core"),
                     tip=shard_rule.get("tip", ""),
+                    voice_id=str(shard_rule.get("voiceId") or ""),
                     source="gsi_rule",
                 )
             )
@@ -630,6 +663,7 @@ class CoachEngine:
                     speak_text=bs_rule.get("speakText", bs_rule["message"]),
                     category=bs_rule.get("category", "coach_core"),
                     tip=bs_rule.get("tip", ""),
+                    voice_id=str(bs_rule.get("voiceId") or ""),
                     source="gsi_rule",
                 )
             )
@@ -661,6 +695,7 @@ class CoachEngine:
                         speak_text=gold_rule.get("speakTemplate", "").format(gold=self.gold),
                         category=gold_rule.get("category", "coach_core"),
                         tip=gold_rule.get("tip", ""),
+                        voice_id=str(gold_rule.get("voiceId") or ""),
                         source="gsi_rule",
                     )
                 )
@@ -1019,14 +1054,19 @@ def main() -> None:
     parser.add_argument("--silent", action="store_true")
     args = parser.parse_args()
 
-    speaker = AudioSpeaker(REPO_ROOT, enabled=True, silent_mode=args.silent)
+    engine = CoachEngine(rules_path=RULES_PATH, settings_path=SETTINGS_PATH)
+    speaker = AudioSpeaker(
+        REPO_ROOT,
+        enabled=engine.settings.get("pcAudioEnabled", True),
+        silent_mode=args.silent,
+        extra_voices=engine.voice_map(),
+    )
 
     def handle_alert(alert: Dict[str, Any]) -> None:
         print(f"[{alert['clockText']}] ({alert['category']}) {alert['message']}", flush=True)
         speaker.enqueue(alert.get("speakText") or alert["message"], alert.get("voiceId", ""))
 
-    engine = CoachEngine(rules_path=RULES_PATH, settings_path=SETTINGS_PATH, on_alert=handle_alert)
-    speaker.set_enabled(engine.settings.get("pcAudioEnabled", True))
+    engine.on_alert = handle_alert
 
     handler_cls = make_request_handler(engine, speaker, REPO_ROOT)
     server = ThreadingHTTPServer((args.host, args.port), handler_cls)
