@@ -334,9 +334,11 @@ class CoachEngine:
 
         # Live GSI state
         self.connected = False
+        self.gsi_packet_count: int = 0
         self.last_gsi_at: float = 0.0
         self.match_id: str = ""
         self.game_state: str = "IDLE"
+        self.last_logged_game_state: str = ""
         self.clock_time: int = -90
         self.paused: bool = False
         self.hero_name: str = ""
@@ -711,7 +713,9 @@ class CoachEngine:
             return emitted
 
         with self.lock:
+            was_connected = self.connected
             self.connected = True
+            self.gsi_packet_count += 1
             self.last_gsi_at = self.now_fn()
 
             map_data = payload.get("map") if isinstance(payload.get("map"), dict) else {}
@@ -721,12 +725,23 @@ class CoachEngine:
 
             if not map_data:
                 self.game_state = "IDLE"
+                if not was_connected:
+                    print("[GSI 已连通] 已收到 Dota 2 客户端心跳（当前在主界面，尚未进入对局）", flush=True)
                 return emitted
 
             game_state = str(map_data.get("game_state") or "IDLE")
-            match_id = str(map_data.get("matchid") or "")
+            match_id = str(map_data.get("matchid") or map_data.get("match_id") or "")
             raw_clock = map_data.get("clock_time")
             paused = bool(map_data.get("paused", False))
+
+            if (not was_connected) or (game_state != self.last_logged_game_state):
+                self.last_logged_game_state = game_state
+                hero_preview = str(hero_data.get("name") or "") or "未选定"
+                clock_preview = format_clock(int(raw_clock)) if raw_clock is not None else "--:--"
+                print(
+                    f"[GSI 已连通] 状态={game_state} | 时间={clock_preview} | 英雄={hero_preview}",
+                    flush=True,
+                )
 
             self.game_state = game_state
             self.paused = paused
@@ -771,7 +786,9 @@ class CoachEngine:
                 self.hero_level = int(hero_data["level"])
             if "alive" in hero_data:
                 self.hero_alive = bool(hero_data["alive"])
-            if "aghanim_shard" in hero_data:
+            if "aghanims_shard" in hero_data:
+                self.has_shard = bool(hero_data["aghanims_shard"])
+            elif "aghanim_shard" in hero_data:
                 self.has_shard = bool(hero_data["aghanim_shard"])
 
             extracted = extract_items(items_data)
@@ -857,6 +874,7 @@ class CoachEngine:
                 "backend": "python",
                 "serverTime": now,
                 "gsiConnected": gsi_live,
+                "gsiPacketCount": self.gsi_packet_count,
                 "inMatch": in_match,
                 "simulationActive": self.simulation_active,
                 "matchId": self.match_id,
@@ -966,10 +984,30 @@ def make_request_handler(engine: CoachEngine, speaker: AudioSpeaker, repo_root: 
             self.wfile.write(body)
 
         def _read_json_body(self) -> Dict[str, Any]:
-            length = int(self.headers.get("Content-Length") or 0)
-            if length <= 0 or length > 2 * 1024 * 1024:
-                return {}
-            raw = self.rfile.read(length)
+            raw = b""
+            transfer_encoding = str(self.headers.get("Transfer-Encoding") or "").lower()
+            if "chunked" in transfer_encoding:
+                chunks: List[bytes] = []
+                total = 0
+                while True:
+                    size_line = self.rfile.readline(128).strip()
+                    if not size_line:
+                        break
+                    chunk_size = int(size_line.split(b";", 1)[0], 16)
+                    if chunk_size <= 0:
+                        self.rfile.readline(128)
+                        break
+                    total += chunk_size
+                    if total > 2 * 1024 * 1024:
+                        return {}
+                    chunks.append(self.rfile.read(chunk_size))
+                    self.rfile.readline(128)
+                raw = b"".join(chunks)
+            else:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length <= 0 or length > 2 * 1024 * 1024:
+                    return {}
+                raw = self.rfile.read(length)
             try:
                 parsed = json.loads(raw.decode("utf-8"))
                 return parsed if isinstance(parsed, dict) else {}

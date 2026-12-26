@@ -192,9 +192,17 @@ class CoachEngineBehaviorTest(unittest.TestCase):
     def test_shard_scheduled_reminder_skipped_if_already_bought(self):
         alerts = []
         engine = coach_server.CoachEngine(settings_path=None, on_alert=lambda a: alerts.append(a))
-        engine.process_gsi(make_gsi_packet(890, has_shard=True, gold=500))
+        pkt = make_gsi_packet(890, has_shard=False, gold=500)
+        # Real Dota 2 GSI uses plural key "aghanims_shard"
+        del pkt["hero"]["aghanim_shard"]
+        pkt["hero"]["aghanims_shard"] = True
+        engine.process_gsi(pkt)
         alerts.clear()
-        engine.process_gsi(make_gsi_packet(895, has_shard=True, gold=500))
+        pkt2 = make_gsi_packet(895, has_shard=False, gold=500)
+        del pkt2["hero"]["aghanim_shard"]
+        pkt2["hero"]["aghanims_shard"] = True
+        engine.process_gsi(pkt2)
+        self.assertTrue(engine.has_shard)
         self.assertFalse(any("15分钟到" in a["message"] for a in alerts))
 
     def test_category_toggle_mutes_entire_track(self):

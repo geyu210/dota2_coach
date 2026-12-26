@@ -87,7 +87,8 @@ function Find-SteamRoots {
     return $libraries
 }
 
-function Resolve-DotaCfgDir([string]$ManualPath) {
+function Resolve-AllDotaCfgDirs([string]$ManualPath) {
+    $found = New-Object System.Collections.Generic.List[string]
     if ($ManualPath) {
         $trimmed = $ManualPath.Trim().Trim('"')
         $candidates = @(
@@ -99,36 +100,74 @@ function Resolve-DotaCfgDir([string]$ManualPath) {
         foreach ($cand in $candidates) {
             if (Test-Path $cand) {
                 if ($cand.EndsWith("gamestate_integration", [System.StringComparison]::OrdinalIgnoreCase)) {
-                    return $cand
+                    if (-not $found.Contains($cand)) { $found.Add($cand) }
+                } elseif ((Test-Path (Join-Path $cand "video.txt")) -or ((Split-Path -Leaf $cand) -eq "cfg")) {
+                    $g = Join-Path $cand "gamestate_integration"
+                    if (-not $found.Contains($g)) { $found.Add($g) }
                 }
-                if ((Test-Path (Join-Path $cand "video.txt")) -or ((Split-Path -Leaf $cand) -eq "cfg")) {
-                    return (Join-Path $cand "gamestate_integration")
-                }
+            }
+        }
+        return $found
+    }
+
+    # Priority 1: Check currently running dota2.exe exact path!
+    try {
+        $proc = Get-CimInstance Win32_Process -Filter "Name='dota2.exe'" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($proc -and $proc.ExecutablePath) {
+            # ...\dota 2 beta\game\bin\win64\dota2.exe -> ...\dota 2 beta\game\dota\cfg\gamestate_integration
+            $gameDir = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $proc.ExecutablePath))
+            $liveCfg = Join-Path $gameDir "dota\cfg"
+            if (Test-Path $liveCfg) {
+                $liveGsi = Join-Path $liveCfg "gamestate_integration"
+                if (-not $found.Contains($liveGsi)) { $found.Add($liveGsi) }
+            }
+        }
+    } catch {}
+
+    # Priority 2: Check all Steam libraries across all drives, preferring ones that actually have dota2.exe
+    $libraries = Find-SteamRoots
+    foreach ($drive in @("C:", "D:", "E:", "F:", "G:", "H:", "I:", "J:")) {
+        foreach ($sub in @("SteamLibrary", "Steam", "Games\SteamLibrary", "Program Files (x86)\Steam")) {
+            $p = Join-Path $drive $sub
+            if ((Test-Path $p) -and (-not $libraries.Contains($p))) {
+                $libraries.Add($p)
             }
         }
     }
 
-    $libraries = Find-SteamRoots
     foreach ($lib in $libraries) {
+        $dotaExe = Join-Path $lib "steamapps\common\dota 2 beta\game\bin\win64\dota2.exe"
         $cfgDir = Join-Path $lib "steamapps\common\dota 2 beta\game\dota\cfg"
-        if (Test-Path $cfgDir) {
-            return (Join-Path $cfgDir "gamestate_integration")
+        if ((Test-Path $dotaExe) -and (Test-Path $cfgDir)) {
+            $gsiDir = Join-Path $cfgDir "gamestate_integration"
+            if (-not $found.Contains($gsiDir)) { $found.Add($gsiDir) }
         }
     }
 
-    return ""
+    # Fallback: any library with a cfg folder
+    if ($found.Count -eq 0) {
+        foreach ($lib in $libraries) {
+            $cfgDir = Join-Path $lib "steamapps\common\dota 2 beta\game\dota\cfg"
+            if (Test-Path $cfgDir) {
+                $gsiDir = Join-Path $cfgDir "gamestate_integration"
+                if (-not $found.Contains($gsiDir)) { $found.Add($gsiDir) }
+            }
+        }
+    }
+
+    return $found
 }
 
-$targetDir = Resolve-DotaCfgDir -ManualPath $DotaPath
+$targetDirs = Resolve-AllDotaCfgDirs -ManualPath $DotaPath
 
-if (-not $targetDir) {
+if ($targetDirs.Count -eq 0) {
     Write-Host "[提示] 未自动找到 Dota 2 安装目录。" -ForegroundColor Yellow
-    Write-Host "请把 Steam 里的 dota 2 beta 文件夹路径粘贴进来（例如 D:\SteamLibrary\steamapps\common\dota 2 beta）："
+    Write-Host "请把 Steam 里的 dota 2 beta 文件夹路径粘贴进来（例如 H:\SteamLibrary\steamapps\common\dota 2 beta）："
     $manualInput = Read-Host "Dota 2 目录"
-    $targetDir = Resolve-DotaCfgDir -ManualPath $manualInput
+    $targetDirs = Resolve-AllDotaCfgDirs -ManualPath $manualInput
 }
 
-if (-not $targetDir) {
+if ($targetDirs.Count -eq 0) {
     Write-Host ""
     Write-Host "[失败] 依然无法定位 Dota 2 的 cfg 目录。" -ForegroundColor Red
     Write-Host "你也可以手动把下面这个文件："
@@ -138,17 +177,18 @@ if (-not $targetDir) {
     exit 1
 }
 
-if (-not (Test-Path $targetDir)) {
-    New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
-}
-
-$cfgDest = Join-Path $targetDir "gamestate_integration_dota2_coach.cfg"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $cfgText = [System.IO.File]::ReadAllText($cfgSource, [System.Text.Encoding]::UTF8)
-[System.IO.File]::WriteAllText($cfgDest, $cfgText, $utf8NoBom)
 
-Write-Host "[成功] 已写入官方 GSI 配置文件：" -ForegroundColor Green
-Write-Host "  $cfgDest" -ForegroundColor White
+foreach ($targetDir in $targetDirs) {
+    if (-not (Test-Path $targetDir)) {
+        New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+    }
+    $cfgDest = Join-Path $targetDir "gamestate_integration_dota2_coach.cfg"
+    [System.IO.File]::WriteAllText($cfgDest, $cfgText, $utf8NoBom)
+    Write-Host "[成功] 已写入官方 GSI 配置文件：" -ForegroundColor Green
+    Write-Host "  $cfgDest" -ForegroundColor White
+}
 Write-Host ""
 
 try {

@@ -175,6 +175,8 @@ function Get-HeroDisplay([string]$HeroName) {
 
 $state = @{
     connected            = $false
+    gsiPacketCount       = 0
+    lastLoggedGameState  = ""
     lastGsiAt            = [DateTime]::MinValue
     matchId              = ""
     gameState            = "IDLE"
@@ -264,18 +266,29 @@ function Emit-Alert([string]$Message, [string]$SpeakText, [string]$Category, [st
 
 function Process-GsiPayload($Payload) {
     if ($null -eq $Payload) { return }
+    $wasConnected = $state.connected
     $state.connected = $true
+    $state.gsiPacketCount += 1
     $state.lastGsiAt = [DateTime]::UtcNow
 
     $map = $Payload.map
     if ($null -eq $map) {
         $state.gameState = "IDLE"
+        if (-not $wasConnected) {
+            Write-Host "[GSI 已连通] 收到 Dota 2 客户端心跳（当前在主界面）" -ForegroundColor Green
+        }
         return
     }
 
     $gameState = [string]$map.game_state
-    $matchId = [string]$map.matchid
+    $matchId = if ($map.matchid) { [string]$map.matchid } else { [string]$map.match_id }
     $paused = [bool]$map.paused
+    if ((-not $wasConnected) -or ($gameState -ne $state.lastLoggedGameState)) {
+        $state.lastLoggedGameState = $gameState
+        $hPrev = if ($Payload.hero -and $Payload.hero.name) { [string]$Payload.hero.name } else { "未选定" }
+        $cPrev = if ($null -ne $map.clock_time) { Format-Clock ([int]$map.clock_time) } else { "--:--" }
+        Write-Host ("[GSI 已连通] 状态={0} | 时间={1} | 英雄={2}" -f $gameState, $cPrev, $hPrev) -ForegroundColor Green
+    }
     $state.gameState = $gameState
     $state.paused = $paused
 
@@ -309,7 +322,11 @@ function Process-GsiPayload($Payload) {
         if ($Payload.hero.name) { $state.heroName = [string]$Payload.hero.name }
         if ($null -ne $Payload.hero.level) { $state.heroLevel = [int]$Payload.hero.level }
         if ($null -ne $Payload.hero.alive) { $state.heroAlive = [bool]$Payload.hero.alive }
-        if ($null -ne $Payload.hero.aghanim_shard) { $state.hasShard = [bool]$Payload.hero.aghanim_shard }
+        if ($null -ne $Payload.hero.aghanims_shard) {
+            $state.hasShard = [bool]$Payload.hero.aghanims_shard
+        } elseif ($null -ne $Payload.hero.aghanim_shard) {
+            $state.hasShard = [bool]$Payload.hero.aghanim_shard
+        }
     }
 
     # Auto-detect Chen
@@ -476,6 +493,7 @@ function Get-StateObject {
         backend          = "powershell"
         serverTime       = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         gsiConnected     = $gsiLive
+        gsiPacketCount   = $state.gsiPacketCount
         inMatch          = $inMatch
         simulationActive = ($state.simQueue.Count -gt 0)
         matchId          = $state.matchId
