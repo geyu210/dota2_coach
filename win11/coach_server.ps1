@@ -190,6 +190,8 @@ $state = @{
     matchSynced          = $false
     alertSeq             = 0
     recentAlerts         = New-Object System.Collections.ArrayList
+    simQueue             = New-Object System.Collections.ArrayList
+    nextSimAt            = [DateTime]::MinValue
 }
 
 function Reset-MatchRuntime([string]$MatchId) {
@@ -445,13 +447,22 @@ function Get-StateObject {
         if ($upcoming.Count -ge 4) { break }
     }
 
+    $upcomingOut = @()
+    if ($upcoming.Count -gt 0) {
+        $upcomingOut = @($upcoming.ToArray())
+    }
+    $alertsOut = @()
+    if ($state.recentAlerts.Count -gt 0) {
+        $alertsOut = @($state.recentAlerts | Select-Object -First 15)
+    }
+
     $presetObj = $rules.presets.PSObject.Properties[$state.activePreset].Value
     return @{
         backend          = "powershell"
         serverTime       = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         gsiConnected     = $gsiLive
         inMatch          = $inMatch
-        simulationActive = $false
+        simulationActive = ($state.simQueue.Count -gt 0)
         matchId          = $state.matchId
         gameState        = $state.gameState
         clockTime        = $state.clockTime
@@ -467,8 +478,8 @@ function Get-StateObject {
         activePreset     = $state.activePreset
         presetName       = [string]$presetObj.name
         settings         = $settings
-        upcoming         = @($upcoming)
-        recentAlerts     = @($state.recentAlerts | Select-Object -First 15)
+        upcoming         = $upcomingOut
+        recentAlerts     = $alertsOut
         alertSeq         = $state.alertSeq
     }
 }
@@ -523,6 +534,13 @@ if ($OpenBrowser) {
 
 try {
     while ($true) {
+        if ($state.simQueue.Count -gt 0 -and ([DateTime]::UtcNow -ge $state.nextSimAt)) {
+            $nextPacket = $state.simQueue[0]
+            $state.simQueue.RemoveAt(0)
+            Process-GsiPayload $nextPacket
+            $state.nextSimAt = [DateTime]::UtcNow.AddSeconds(3.2)
+        }
+
         if (-not $listener.Pending()) {
             Start-Sleep -Milliseconds 25
             continue
@@ -644,12 +662,20 @@ try {
             if ($method -eq "POST" -and $pathOnly -eq "/api/simulate") {
                 $simId = "sim-" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 $simSteps = @(
+                    @{ c = -5;   g = 600;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
                     @{ c = 5;    g = 600;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
+                    @{ c = 48;   g = 450;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
+                    @{ c = 103;  g = 320;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
                     @{ c = 150;  g = 480;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_magic_stick" } } },
+                    @{ c = 170;  g = 520;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_magic_stick" } } },
                     @{ c = 380;  g = 920;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
+                    @{ c = 402;  g = 950;  sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
+                    @{ c = 800;  g = 1280; sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
                     @{ c = 903;  g = 1520; sh = $false; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
-                    @{ c = 1325; g = 2650; sh = $true;  it = @{ slot0 = @{ name = "item_bloodslinger" }; slot1 = @{ name = "item_ghost" } } }
+                    @{ c = 1325; g = 2650; sh = $true;  it = @{ slot0 = @{ name = "item_bloodslinger" }; slot1 = @{ name = "item_ghost" } } },
+                    @{ c = 1370; g = 2700; sh = $true;  it = @{ slot0 = @{ name = "item_bloodslinger" }; slot1 = @{ name = "item_ghost" } } }
                 )
+                $state.simQueue.Clear()
                 foreach ($st in $simSteps) {
                     $p = [PSCustomObject]@{
                         map    = [PSCustomObject]@{ matchid = $simId; game_state = "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS"; clock_time = $st.c; paused = $false }
@@ -657,8 +683,9 @@ try {
                         hero   = [PSCustomObject]@{ name = "npc_dota_hero_chen"; level = 10; alive = $true; aghanim_shard = $st.sh }
                         items  = [PSCustomObject]$st.it
                     }
-                    Process-GsiPayload $p
+                    $null = $state.simQueue.Add($p)
                 }
+                $state.nextSimAt = [DateTime]::UtcNow
                 $respBytes = [System.Text.Encoding]::UTF8.GetBytes('{"ok":true,"started":true}')
                 Send-HttpResponse $stream 200 "OK" "application/json; charset=utf-8" $respBytes
                 continue

@@ -227,6 +227,7 @@ const state = {
   // Local Win11 GSI bridge state
   coachApiBase: "",
   coachBackendOnline: false,
+  coachPollFailures: 0,
   gsiState: null,
   lastGsiAlertSeq: 0,
   gsiPollTimerId: null,
@@ -1226,7 +1227,7 @@ async function probeCoachBackend() {
   for (const base of candidates) {
     try {
       const controller = new AbortController();
-      const tid = window.setTimeout(() => controller.abort(), 1200);
+      const tid = window.setTimeout(() => controller.abort(), 3500);
       const resp = await fetch(`${base}/api/state`, {
         cache: "no-store",
         signal: controller.signal,
@@ -1237,9 +1238,10 @@ async function probeCoachBackend() {
         if (data && typeof data === "object" && "clockTime" in data) {
           state.coachApiBase = base;
           state.coachBackendOnline = true;
+          state.coachPollFailures = 0;
           applyGsiState(data);
           startGsiPolling();
-          return;
+          return true;
         }
       }
     } catch {
@@ -1248,61 +1250,95 @@ async function probeCoachBackend() {
   }
   state.coachBackendOnline = false;
   renderGsiBar();
+
+  // Keep retrying quietly when opened from local 127.0.0.1 / localhost
+  if (
+    (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost") &&
+    state.gsiPollTimerId === null
+  ) {
+    state.coachApiBase = "";
+    startGsiPolling();
+  }
+  return false;
 }
 
 function startGsiPolling() {
   if (state.gsiPollTimerId !== null) {
     return;
   }
-  state.gsiPollTimerId = window.setInterval(pollGsiState, 500);
+  state.gsiPollTimerId = window.setInterval(pollGsiState, 600);
 }
 
 async function pollGsiState() {
-  if (!state.coachBackendOnline) {
-    return;
-  }
   try {
-    const resp = await fetch(`${state.coachApiBase}/api/state`, { cache: "no-store" });
+    const controller = new AbortController();
+    const tid = window.setTimeout(() => controller.abort(), 2500);
+    const resp = await fetch(`${state.coachApiBase}/api/state`, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    window.clearTimeout(tid);
     if (!resp.ok) {
       throw new Error("offline");
     }
     const data = await resp.json();
-    applyGsiState(data);
+    if (data && typeof data === "object" && "clockTime" in data) {
+      state.coachBackendOnline = true;
+      state.coachPollFailures = 0;
+      applyGsiState(data);
+    }
   } catch {
-    state.coachBackendOnline = false;
-    state.gsiState = null;
-    window.clearInterval(state.gsiPollTimerId);
-    state.gsiPollTimerId = null;
-    render(true);
+    state.coachPollFailures += 1;
+    // Only mark offline after 4 consecutive failures, and keep retrying automatically!
+    if (state.coachPollFailures >= 4 && state.coachBackendOnline) {
+      state.coachBackendOnline = false;
+      state.gsiState = null;
+      render(true);
+    }
   }
+}
+
+function normalizeArray(value) {
+  if (Array.isArray(value)) {
+    return value.filter((item) => item && typeof item === "object");
+  }
+  if (value && typeof value === "object") {
+    return [value];
+  }
+  return [];
 }
 
 function applyGsiState(data) {
   const prevPreset = state.gsiState?.activePreset;
-  state.gsiState = data;
+  const normalized = {
+    ...data,
+    upcoming: normalizeArray(data.upcoming),
+    recentAlerts: normalizeArray(data.recentAlerts),
+  };
+  state.gsiState = normalized;
 
-  if (data.settings?.categories) {
-    state.categories = { ...state.categories, ...data.settings.categories };
+  if (normalized.settings?.categories) {
+    state.categories = { ...state.categories, ...normalized.settings.categories };
   }
 
-  if (data.activePreset && state.rules.presets[data.activePreset]) {
-    if (prevPreset !== data.activePreset && state.activePreset !== data.activePreset) {
-      state.activePreset = data.activePreset;
-      state.reminders = clonePresetReminders(data.activePreset);
+  if (normalized.activePreset && state.rules.presets[normalized.activePreset]) {
+    if (prevPreset !== normalized.activePreset && state.activePreset !== normalized.activePreset) {
+      state.activePreset = normalized.activePreset;
+      state.reminders = clonePresetReminders(normalized.activePreset);
     } else {
-      state.activePreset = data.activePreset;
+      state.activePreset = normalized.activePreset;
     }
   }
 
-  if (typeof data.alertSeq === "number" && data.alertSeq > state.lastGsiAlertSeq) {
-    const newAlerts = (data.recentAlerts || []).filter((a) => a.id > state.lastGsiAlertSeq);
-    state.lastGsiAlertSeq = data.alertSeq;
+  if (typeof normalized.alertSeq === "number" && normalized.alertSeq > state.lastGsiAlertSeq) {
+    const newAlerts = normalized.recentAlerts.filter((a) => a.id > state.lastGsiAlertSeq);
+    state.lastGsiAlertSeq = normalized.alertSeq;
     const latest = newAlerts[0];
     if (latest) {
       const cat = categoryMeta(latest.category);
-      showToast(`${latest.clockText} · ${cat.name}`, latest.message, 6500);
+      showToast(`${latest.clockText || "--:--"} · ${cat.name}`, latest.message, 6500);
       // Only play in browser if PC backend audio is muted and browser audio is enabled
-      if (!data.settings?.pcAudioEnabled && state.alertsEnabled) {
+      if (!normalized.settings?.pcAudioEnabled && state.alertsEnabled) {
         enqueueSpeech({
           voiceId: latest.voiceId || "",
           speakText: latest.speakText || latest.message,
@@ -1340,7 +1376,8 @@ async function handleTestVoice() {
     try {
       const resp = await fetch(`${state.coachApiBase}/api/test-voice`, { method: "POST" });
       if (resp.ok) {
-        showInlineMessage("已通过 Win11 电脑后台播报测试语音");
+        showToast("语音测试", "已通过 Win11 电脑后台播报测试语音", 3500);
+        pollGsiState();
         return;
       }
     } catch {
@@ -1368,7 +1405,8 @@ async function handleSimulateChen() {
       body: JSON.stringify({ preset: "chen" }),
     });
     if (resp.ok) {
-      showToast("模拟演练", "正在加速演练陈 00:05 → 22:05 完整节奏与 GSI 体检！", 4500);
+      showToast("模拟演练", "正在加速演练陈 00:05 → 22:50 完整节奏与 GSI 体检！", 4500);
+      pollGsiState();
     }
   } catch {
     showInlineMessage("无法连接本地教练服务");
@@ -1812,10 +1850,9 @@ function renderUpcomingAndNext() {
 }
 
 function renderRecentAlerts(force = false) {
-  const alerts =
-    state.coachBackendOnline && Array.isArray(state.gsiState?.recentAlerts)
-      ? state.gsiState.recentAlerts
-      : state.recentAlerts;
+  const alerts = state.coachBackendOnline
+    ? normalizeArray(state.gsiState?.recentAlerts)
+    : state.recentAlerts;
 
   const key = JSON.stringify(alerts.slice(0, 8).map((a) => [a.id, a.clockText, a.message]));
   if (!force && key === state.alertsRenderKey) {
