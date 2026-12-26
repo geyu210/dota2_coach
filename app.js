@@ -1,9 +1,10 @@
-const CONFIG_VERSION = 14;
+const CONFIG_VERSION = 15;
 const MATCH_START_SECONDS = -90;
 const INITIAL_REMINDER_SECONDS = -55;
 const MAX_REMINDER_LATE_SECONDS = 18;
-const STORAGE_KEY = "dota2-coach-state-v14";
+const STORAGE_KEY = "dota2-coach-state-v15";
 const LEGACY_STORAGE_KEYS = [
+  "dota2-coach-state-v14",
   "dota2-coach-state-v13",
   "dota2-coach-state-v12",
   "dota2-coach-state-v11",
@@ -2680,7 +2681,7 @@ function bindEvents() {
 
 async function loadSharedRules() {
   try {
-    const resp = await fetch("coach-rules.json?v=14", { cache: "no-cache" });
+    const resp = await fetch("coach-rules.json?v=15", { cache: "no-cache" });
     if (resp.ok) {
       const json = await resp.json();
       if (json?.presets?.chen) {

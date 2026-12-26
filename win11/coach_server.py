@@ -785,10 +785,13 @@ class CoachEngine:
         raw_hp = hero_data.get("health")
         raw_max_hp = hero_data.get("max_health")
         raw_pct = hero_data.get("health_percent")
-        is_cc = bool(hero_data.get("stunned")) or bool(hero_data.get("hexed"))
+        has_enemy_debuff = any(
+            bool(hero_data.get(flag))
+            for flag in ("stunned", "hexed", "silenced", "muted", "disarmed", "break")
+        )
 
         if raw_hp is None or raw_max_hp is None:
-            self.prev_hero_cc = is_cc
+            self.prev_hero_cc = has_enemy_debuff
             return emitted
 
         curr_hp = int(raw_hp)
@@ -799,25 +802,7 @@ class CoachEngine:
         self.hero_max_health = curr_max_hp
         self.hero_health_percent = hp_pct
 
-        # 1. Instant hard-CC jump detection (stunned / hexed)
-        stun_cd = float(rule.get("stunCooldownSeconds", 6.0))
-        if is_cc and not self.prev_hero_cc and (now - self.last_stun_alert_at) >= stun_cd:
-            self.last_stun_alert_at = now
-            self.last_attack_alert_at = now
-            emitted.append(
-                self._emit_alert(
-                    message=f"本体被控！快看英雄（血量 {hp_pct}%）",
-                    speak_text="本体被控，快看英雄！",
-                    category=category,
-                    tip="立刻切回本体，准备交保命装或上帝之手",
-                    voice_id=str(rule.get("stunnedVoiceId") or "xy-hero-stunned"),
-                    source="gsi_urgent",
-                    priority="urgent",
-                )
-            )
-        self.prev_hero_cc = is_cc
-
-        # 2. Real HP drop tracking over sliding window
+        # Track real HP drops (filtering item unequip & own Bloodslinger self-cost)
         if self.prev_hero_hp is not None:
             drop = self.prev_hero_hp - curr_hp
             max_hp_drop = (
@@ -825,61 +810,83 @@ class CoachEngine:
                 if self.prev_hero_max_hp is not None
                 else 0
             )
-            # Ignore unequipping HP items (max_hp dropped equally)
             if max_hp_drop > 0 and drop <= max_hp_drop + 5:
                 drop = 0
-            # Ignore own Bloodslinger self-damage (~100 HP self-cost) when not CC'd
-            if bs_just_cast and 70 <= drop <= 130 and not is_cc:
+            if bs_just_cast and 70 <= drop <= 130 and not has_enemy_debuff:
                 drop = 0
-
             if drop > 0:
                 self.recent_hp_losses.append((now, drop))
 
         self.prev_hero_hp = curr_hp
         self.prev_hero_max_hp = curr_max_hp
+        self.prev_hero_cc = has_enemy_debuff
 
-        window_sec = float(rule.get("windowSeconds", 1.6))
-        self.recent_hp_losses = [(t, d) for (t, d) in self.recent_hp_losses if (now - t) <= window_sec]
-        window_loss = sum(d for _, d in self.recent_hp_losses)
-        if window_loss <= 0 or emitted:
+        burst_window = float(rule.get("windowSeconds", 0.6))
+        debuff_window = float(rule.get("debuffWindowSeconds", 0.8))
+        keep_window = max(burst_window, debuff_window)
+        self.recent_hp_losses = [
+            (t, d) for (t, d) in self.recent_hp_losses if (now - t) <= keep_window
+        ]
+
+        cooldown = float(rule.get("cooldownSeconds", 12.0))
+        if (now - self.last_attack_alert_at) < cooldown:
             return emitted
 
-        min_flat = int(rule.get("minDamageFlat", 75))
-        min_pct = float(rule.get("minDamagePercent", 0.08))
-        threshold = max(min_flat, int(curr_max_hp * min_pct))
-        low_hp_pct = int(rule.get("lowHpPercent", 45))
-        low_hp_min_dmg = int(rule.get("lowHpMinDamage", 35))
-        crit_hp_pct = int(rule.get("criticalHpPercent", 30))
-        atk_cd = float(rule.get("cooldownSeconds", 5.5))
-        crit_cd = float(rule.get("criticalCooldownSeconds", 10.0))
+        burst_loss = sum(d for t, d in self.recent_hp_losses if (now - t) <= burst_window)
+        debuff_loss = sum(d for t, d in self.recent_hp_losses if (now - t) <= debuff_window)
 
-        if hp_pct <= crit_hp_pct and window_loss >= low_hp_min_dmg and (now - self.last_critical_alert_at) >= crit_cd:
-            self.last_critical_alert_at = now
-            self.last_attack_alert_at = now
-            self.recent_hp_losses.clear()
+        burst_pct = float(rule.get("burstDamagePercent", 0.20))
+        burst_min_flat = int(rule.get("burstMinFlat", 150))
+        burst_thresh = max(burst_min_flat, int(curr_max_hp * burst_pct))
+
+        debuff_pct = float(rule.get("debuffDamagePercent", 0.12))
+        debuff_min_flat = int(rule.get("debuffMinFlat", 100))
+        debuff_thresh = max(debuff_min_flat, int(curr_max_hp * debuff_pct))
+
+        crit_hp_pct = int(rule.get("criticalHpPercent", 30))
+
+        is_heavy_burst = burst_loss >= burst_thresh
+        is_skill_gank = has_enemy_debuff and (debuff_loss >= debuff_thresh)
+
+        if not (is_heavy_burst or is_skill_gank):
+            return emitted
+
+        self.last_attack_alert_at = now
+        self.recent_hp_losses.clear()
+        loss_shown = burst_loss if is_heavy_burst else debuff_loss
+        loss_pct = int(round((loss_shown / curr_max_hp) * 100))
+
+        if hp_pct <= crit_hp_pct:
             emitted.append(
                 self._emit_alert(
-                    message=f"血量危险（{hp_pct}%）！快交保命装或大招",
+                    message=f"遭遇高爆发血量危险（{hp_pct}%，瞬掉 {loss_pct}%）！快交保命或大招",
                     speak_text="血量危险，快交保命或大招！",
                     category=category,
-                    tip="拍急救格（绿杖/微光/吹风）或立刻交上帝之手",
+                    tip="立刻拍急救格（绿杖/微光/吹风）或交上帝之手",
                     voice_id=str(rule.get("criticalVoiceId") or "xy-hero-critical"),
                     source="gsi_urgent",
                     priority="urgent",
                 )
             )
-        elif (
-            (window_loss >= threshold or (hp_pct <= low_hp_pct and window_loss >= low_hp_min_dmg))
-            and (now - self.last_attack_alert_at) >= atk_cd
-        ):
-            self.last_attack_alert_at = now
-            self.recent_hp_losses.clear()
+        elif is_skill_gank:
             emitted.append(
                 self._emit_alert(
-                    message=f"英雄正在挨打！血量 {hp_pct}%（-{window_loss}）",
+                    message=f"中敌方技能被抓！血量 {hp_pct}%（瞬掉 {loss_pct}%）",
+                    speak_text="本体被控，快看英雄！",
+                    category=category,
+                    tip="立刻切回本体交保命装或拉扯",
+                    voice_id=str(rule.get("stunnedVoiceId") or "xy-hero-stunned"),
+                    source="gsi_urgent",
+                    priority="urgent",
+                )
+            )
+        else:
+            emitted.append(
+                self._emit_alert(
+                    message=f"本体遭遇高爆发！血量 {hp_pct}%（瞬掉 {loss_pct}%）",
                     speak_text="英雄被打，快看本体！",
                     category=category,
-                    tip="切回本体拉扯站位，别光顾着控宝宝导致本体暴毙",
+                    tip="0.6秒内骤降超20%血量，立刻切回本体",
                     voice_id=str(rule.get("attackedVoiceId") or "xy-hero-attacked"),
                     source="gsi_urgent",
                     priority="urgent",
@@ -1097,7 +1104,7 @@ def run_chen_simulation(engine: CoachEngine, step_delay: float = 2.6) -> None:
             (103, 320, False, 760, 760, False, {"slot0": {"name": "item_orb_of_frost"}}),
             (150, 480, False, 800, 800, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_magic_stick"}}),
             (170, 520, False, 800, 800, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_magic_stick"}}),
-            (310, 820, False, 610, 850, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
+            (310, 820, False, 590, 850, True, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
             (380, 920, False, 850, 850, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
             (402, 950, False, 850, 850, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
             (800, 1280, False, 1100, 1100, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),

@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "defaultPreset": "chen",
   "voicePack": "zh-CN-XiaoyiNeural (晓伊)",
   "voices": [
@@ -63,8 +63,8 @@
   "categories": [
     {
       "id": "hero_alert",
-      "name": "本体挨打预警",
-      "description": "英雄被攻击、被硬控或血量危险时立即插队警报（陈多线防暴毙神器）",
+      "name": "本体被抓预警",
+      "description": "仅在 0.6 秒内骤降≥20%血量，或中敌方控制/沉默技能且掉血≥12%时报警（过滤打野与单下挨塔，12秒冷却）",
       "defaultEnabled": true
     },
     {
@@ -159,15 +159,14 @@
       "enabled": true,
       "category": "hero_alert",
       "presets": ["chen", "support", "mid"],
-      "windowSeconds": 1.6,
-      "minDamageFlat": 75,
-      "minDamagePercent": 0.08,
-      "lowHpPercent": 45,
-      "lowHpMinDamage": 35,
+      "windowSeconds": 0.6,
+      "burstDamagePercent": 0.20,
+      "burstMinFlat": 150,
+      "debuffWindowSeconds": 0.8,
+      "debuffDamagePercent": 0.12,
+      "debuffMinFlat": 100,
       "criticalHpPercent": 30,
-      "cooldownSeconds": 5.5,
-      "criticalCooldownSeconds": 10.0,
-      "stunCooldownSeconds": 6.0,
+      "cooldownSeconds": 12.0,
       "attackedVoiceId": "xy-hero-attacked",
       "stunnedVoiceId": "xy-hero-stunned",
       "criticalVoiceId": "xy-hero-critical"

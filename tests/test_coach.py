@@ -240,7 +240,7 @@ class CoachEngineBehaviorTest(unittest.TestCase):
         engine.process_gsi(make_gsi_packet(500, hero_name="npc_dota_hero_lion"))
         self.assertEqual(alerts, [])
 
-    def test_hero_under_attack_stun_critical_and_bloodslinger_filter(self):
+    def test_hero_under_attack_strict_burst_and_noise_filters(self):
         alerts = []
         fake_now = [100.0]
         engine = coach_server.CoachEngine(
@@ -260,7 +260,7 @@ class CoachEngineBehaviorTest(unittest.TestCase):
         )
         alerts.clear()
 
-        # 1. Self-casting Bloodslinger (-100 HP while cooldown jumps 0 -> 18) must NOT false-alarm!
+        # 1. Self-casting Bloodslinger (-100 HP while cooldown jumps 0 -> 18) -> SILENT
         fake_now[0] += 0.2
         engine.process_gsi(
             make_gsi_packet(
@@ -272,36 +272,69 @@ class CoachEngineBehaviorTest(unittest.TestCase):
         )
         self.assertEqual(alerts, [])
 
-        # 2. Unequipping HP item (max_health 1000 -> 800, health 900 -> 700) must NOT false-alarm!
-        fake_now[0] += 0.5
-        engine.process_gsi(make_gsi_packet(121, health=700, max_health=800))
+        # 2. Farming neutral creeps (slow 40 HP hits every 0.8s) -> SILENT
+        for hp in (860, 820, 780):
+            fake_now[0] += 0.8
+            engine.process_gsi(make_gsi_packet(121, health=hp, max_health=1000))
         self.assertEqual(alerts, [])
 
-        # 3. Real enemy attack (-150 HP) triggers urgent alert immediately!
-        fake_now[0] += 0.3
-        engine.process_gsi(make_gsi_packet(121, health=550, max_health=800))
+        # 3. Single stray tower shot (-100 HP = 10% < 20%) -> SILENT
+        fake_now[0] += 1.0
+        engine.process_gsi(make_gsi_packet(122, health=680, max_health=1000))
+        self.assertEqual(alerts, [])
+
+        # 4. Neutral Centaur stomp (stunned=True, only -50 HP = 5% < 12%) -> SILENT
+        fake_now[0] += 1.0
+        engine.process_gsi(make_gsi_packet(123, health=630, max_health=1000, stunned=True))
+        self.assertEqual(alerts, [])
+
+        # 5. Unequipping HP item (max_health 1000 -> 800, health 630 -> 430) -> SILENT
+        fake_now[0] += 1.0
+        engine.process_gsi(make_gsi_packet(124, health=430, max_health=800, stunned=False))
+        self.assertEqual(alerts, [])
+
+        # 6. Even at low HP (35%), a single 45 HP neutral hit -> SILENT (no more low-HP creep spam!)
+        fake_now[0] += 1.0
+        engine.process_gsi(make_gsi_packet(125, health=280, max_health=800))
+        fake_now[0] += 0.9
+        engine.process_gsi(make_gsi_packet(126, health=235, max_health=800))
+        self.assertEqual(alerts, [])
+
+        # 7. Real enemy burst: 0.4s drops 210 HP (26% >= 20%) -> URGENT ALERT!
+        fake_now[0] += 1.0
+        engine.process_gsi(make_gsi_packet(127, health=700, max_health=800))
+        fake_now[0] += 0.4
+        engine.process_gsi(make_gsi_packet(127, health=490, max_health=800))
         self.assertEqual(len(alerts), 1)
         self.assertEqual(alerts[0]["priority"], "urgent")
         self.assertEqual(alerts[0]["voiceId"], "xy-hero-attacked")
 
-        # 4. Within 5.5s cooldown, another normal hit does NOT spam
+        # 8. Within 12s cooldown, another burst does NOT spam
         alerts.clear()
-        fake_now[0] += 1.0
-        engine.process_gsi(make_gsi_packet(122, health=430, max_health=800))
+        fake_now[0] += 5.0
+        engine.process_gsi(make_gsi_packet(132, health=260, max_health=800))
         self.assertEqual(alerts, [])
 
-        # 5. Suddenly stunned -> immediate urgent stun alert!
-        fake_now[0] += 0.2
-        engine.process_gsi(make_gsi_packet(122, health=400, max_health=800, stunned=True))
+        # 9. After 12s cooldown: enemy stun/silence + 15% damage -> URGENT SKILL GANK ALERT!
+        fake_now[0] += 13.0
+        engine.process_gsi(make_gsi_packet(145, health=800, max_health=800, stunned=False))
+        fake_now[0] += 0.3
+        engine.process_gsi(make_gsi_packet(145, health=670, max_health=800, stunned=True))
         self.assertEqual(len(alerts), 1)
         self.assertEqual(alerts[0]["voiceId"], "xy-hero-stunned")
 
-        # 6. Drops below 30% HP while taking damage -> urgent critical alert!
+        # 10. Slowly chip down to 420, then after 12s cooldown a heavy burst drops hero to <=30% -> CRITICAL ALERT!
+        for hp in (590, 510, 420):
+            fake_now[0] += 1.0
+            engine.process_gsi(make_gsi_packet(146, health=hp, max_health=800, stunned=False))
         alerts.clear()
-        fake_now[0] += 1.0
-        engine.process_gsi(make_gsi_packet(123, health=210, max_health=800, stunned=True))
-        self.assertEqual(len(alerts), 1)
-        self.assertEqual(alerts[0]["voiceId"], "xy-hero-critical")
+        fake_now[0] += 13.0
+        engine.process_gsi(make_gsi_packet(147, health=420, max_health=800, stunned=False))
+        fake_now[0] += 0.3
+        engine.process_gsi(make_gsi_packet(147, health=200, max_health=800, stunned=False))
+        hero_alerts = [a for a in alerts if a["category"] == "hero_alert"]
+        self.assertEqual(len(hero_alerts), 1)
+        self.assertEqual(hero_alerts[0]["voiceId"], "xy-hero-critical")
 
 
 class _MockSocket:

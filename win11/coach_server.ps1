@@ -396,7 +396,7 @@ function Process-GsiPayload($Payload) {
         }
     }
 
-    # Real-time Hero Under Attack detection (for Chen multi-unit micro!)
+    # Real-time Hero Under Attack detection (strict burst >=20% in 0.6s OR enemy debuff + >=12% dmg, 12s cooldown)
     if ($settings.categories["hero_alert"] -and $Payload.hero) {
         $nowUtc = [DateTime]::UtcNow
         $bsCd = 0.0
@@ -419,53 +419,57 @@ function Process-GsiPayload($Payload) {
             $currHp = [int]$Payload.hero.health
             $currMaxHp = [Math]::Max(1, [int]$Payload.hero.max_health)
             $hpPct = if ($null -ne $Payload.hero.health_percent) { [int]$Payload.hero.health_percent } else { [int][Math]::Round(($currHp / $currMaxHp) * 100) }
-            $isCc = ([bool]$Payload.hero.stunned) -or ([bool]$Payload.hero.hexed)
-            $emittedUrgent = $false
-
-            if ($isCc -and (-not $state.prevHeroCc) -and (($nowUtc - $state.lastStunAlertAt).TotalSeconds -ge 6.0)) {
-                $state.lastStunAlertAt = $nowUtc
-                $state.lastAttackAlertAt = $nowUtc
-                $emittedUrgent = $true
-                $null = Emit-Alert -Message "本体被控！快看英雄（血量 $($hpPct)%）" -SpeakText "本体被控，快看英雄！" `
-                    -Category "hero_alert" -Tip "立刻切回本体，准备交保命装或上帝之手" -VoiceId "xy-hero-stunned" -Source "gsi_urgent" -Priority "urgent"
-            }
-            $state.prevHeroCc = $isCc
+            $hasDebuff = ([bool]$Payload.hero.stunned) -or ([bool]$Payload.hero.hexed) -or ([bool]$Payload.hero.silenced) -or ([bool]$Payload.hero.muted) -or ([bool]$Payload.hero.disarmed) -or ([bool]$Payload.hero.break)
 
             if ($null -ne $state.prevHeroHp) {
                 $drop = $state.prevHeroHp - $currHp
                 $maxDrop = if ($null -ne $state.prevHeroMaxHp) { $state.prevHeroMaxHp - $currMaxHp } else { 0 }
                 if ($maxDrop -gt 0 -and $drop -le ($maxDrop + 5)) { $drop = 0 }
-                if ($bsJustCast -and $drop -ge 70 -and $drop -le 130 -and (-not $isCc)) { $drop = 0 }
+                if ($bsJustCast -and $drop -ge 70 -and $drop -le 130 -and (-not $hasDebuff)) { $drop = 0 }
                 if ($drop -gt 0) {
                     $null = $state.recentHpLosses.Add(@{ t = $nowUtc; d = $drop })
                 }
             }
             $state.prevHeroHp = $currHp
             $state.prevHeroMaxHp = $currMaxHp
+            $state.prevHeroCc = $hasDebuff
 
             $kept = New-Object System.Collections.ArrayList
-            $winLoss = 0
+            $burstLoss = 0
+            $debuffLoss = 0
             foreach ($entry in $state.recentHpLosses) {
-                if (($nowUtc - $entry.t).TotalSeconds -le 1.6) {
+                $age = ($nowUtc - $entry.t).TotalSeconds
+                if ($age -le 0.8) {
                     $null = $kept.Add($entry)
-                    $winLoss += [int]$entry.d
+                    $debuffLoss += [int]$entry.d
+                    if ($age -le 0.6) {
+                        $burstLoss += [int]$entry.d
+                    }
                 }
             }
             $state.recentHpLosses = $kept
 
-            if ($winLoss -gt 0 -and (-not $emittedUrgent)) {
-                $thresh = [Math]::Max(75, [int][Math]::Floor($currMaxHp * 0.08))
-                if ($hpPct -le 30 -and $winLoss -ge 35 -and (($nowUtc - $state.lastCriticalAlertAt).TotalSeconds -ge 10.0)) {
-                    $state.lastCriticalAlertAt = $nowUtc
+            if (($nowUtc - $state.lastAttackAlertAt).TotalSeconds -ge 12.0) {
+                $burstThresh = [Math]::Max(150, [int][Math]::Floor($currMaxHp * 0.20))
+                $debuffThresh = [Math]::Max(100, [int][Math]::Floor($currMaxHp * 0.12))
+                $isBurst = $burstLoss -ge $burstThresh
+                $isSkillGank = $hasDebuff -and ($debuffLoss -ge $debuffThresh)
+
+                if ($isBurst -or $isSkillGank) {
                     $state.lastAttackAlertAt = $nowUtc
                     $state.recentHpLosses.Clear()
-                    $null = Emit-Alert -Message "血量危险（$($hpPct)%）！快交保命装或大招" -SpeakText "血量危险，快交保命或大招！" `
-                        -Category "hero_alert" -Tip "拍急救格或立刻交上帝之手" -VoiceId "xy-hero-critical" -Source "gsi_urgent" -Priority "urgent"
-                } elseif ((($winLoss -ge $thresh) -or ($hpPct -le 45 -and $winLoss -ge 35)) -and (($nowUtc - $state.lastAttackAlertAt).TotalSeconds -ge 5.5)) {
-                    $state.lastAttackAlertAt = $nowUtc
-                    $state.recentHpLosses.Clear()
-                    $null = Emit-Alert -Message "英雄正在挨打！血量 $($hpPct)%（-$($winLoss)）" -SpeakText "英雄被打，快看本体！" `
-                        -Category "hero_alert" -Tip "切回本体拉扯站位" -VoiceId "xy-hero-attacked" -Source "gsi_urgent" -Priority "urgent"
+                    $lossShown = if ($isBurst) { $burstLoss } else { $debuffLoss }
+                    $lossPct = [int][Math]::Round(($lossShown / $currMaxHp) * 100)
+                    if ($hpPct -le 30) {
+                        $null = Emit-Alert -Message "遭遇高爆发血量危险（$($hpPct)%，瞬掉 $($lossPct)%）！快交保命或大招" -SpeakText "血量危险，快交保命或大招！" `
+                            -Category "hero_alert" -Tip "拍急救格或立刻交上帝之手" -VoiceId "xy-hero-critical" -Source "gsi_urgent" -Priority "urgent"
+                    } elseif ($isSkillGank) {
+                        $null = Emit-Alert -Message "中敌方技能被抓！血量 $($hpPct)%（瞬掉 $($lossPct)%）" -SpeakText "本体被控，快看英雄！" `
+                            -Category "hero_alert" -Tip "立刻切回本体交保命装或拉扯" -VoiceId "xy-hero-stunned" -Source "gsi_urgent" -Priority "urgent"
+                    } else {
+                        $null = Emit-Alert -Message "本体遭遇高爆发！血量 $($hpPct)%（瞬掉 $($lossPct)%）" -SpeakText "英雄被打，快看本体！" `
+                            -Category "hero_alert" -Tip "0.6秒内骤降超20%血量，立刻切回本体" -VoiceId "xy-hero-attacked" -Source "gsi_urgent" -Priority "urgent"
+                    }
                 }
             }
         }
@@ -796,7 +800,7 @@ try {
                     @{ c = 103;  g = 320;  sh = $false; hp = 760; mhp = 760; it = @{ slot0 = @{ name = "item_orb_of_frost" } } },
                     @{ c = 150;  g = 480;  sh = $false; hp = 800; mhp = 800; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_magic_stick" } } },
                     @{ c = 170;  g = 520;  sh = $false; hp = 800; mhp = 800; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_magic_stick" } } },
-                    @{ c = 310;  g = 820;  sh = $false; hp = 610; mhp = 850; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
+                    @{ c = 310;  g = 820;  sh = $false; hp = 590; mhp = 850; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
                     @{ c = 380;  g = 920;  sh = $false; hp = 850; mhp = 850; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
                     @{ c = 402;  g = 950;  sh = $false; hp = 850; mhp = 850; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
                     @{ c = 800;  g = 1280; sh = $false; hp = 1100; mhp = 1100; it = @{ slot0 = @{ name = "item_orb_of_frost" }; slot1 = @{ name = "item_bloodslinger" } } },
