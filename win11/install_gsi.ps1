@@ -124,12 +124,13 @@ function Resolve-AllDotaCfgDirs([string]$ManualPath) {
         }
     } catch {}
 
-    # Priority 2: Check all Steam libraries across all drives, preferring ones that actually have dota2.exe
+    # Priority 2: Check all Steam libraries across all EXISTING drives, preferring ones that actually have dota2.exe
     $libraries = Find-SteamRoots
-    foreach ($drive in @("C:", "D:", "E:", "F:", "G:", "H:", "I:", "J:")) {
-        foreach ($sub in @("SteamLibrary", "Steam", "Games\SteamLibrary", "Program Files (x86)\Steam")) {
-            $p = Join-Path $drive $sub
-            if ((Test-Path $p) -and (-not $libraries.Contains($p))) {
+    $existingRoots = Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | ForEach-Object { $_.Root }
+    foreach ($root in $existingRoots) {
+        foreach ($sub in @("SteamLibrary", "Steam", "Games\SteamLibrary", "Program Files (x86)\Steam", "Program Files\Steam")) {
+            $p = [System.IO.Path]::Combine($root, $sub)
+            if ((Test-Path -LiteralPath $p) -and (-not $libraries.Contains($p))) {
                 $libraries.Add($p)
             }
         }

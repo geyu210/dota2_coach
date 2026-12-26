@@ -50,24 +50,61 @@ if (-not $dotaProc) {
 }
 
 Write-Host ""
-Write-Host "[检查 2/4] 扫描全盘已安装的 gamestate_integration_dota2_coach.cfg..." -ForegroundColor Yellow
-$foundAny = $false
-foreach ($drive in @("C:", "D:", "E:", "F:", "G:", "H:", "I:", "J:")) {
-    foreach ($sub in @(
-        "Program Files (x86)\Steam\steamapps\common\dota 2 beta\game\dota\cfg\gamestate_integration\gamestate_integration_dota2_coach.cfg",
-        "Steam\steamapps\common\dota 2 beta\game\dota\cfg\gamestate_integration\gamestate_integration_dota2_coach.cfg",
-        "SteamLibrary\steamapps\common\dota 2 beta\game\dota\cfg\gamestate_integration\gamestate_integration_dota2_coach.cfg",
-        "Games\SteamLibrary\steamapps\common\dota 2 beta\game\dota\cfg\gamestate_integration\gamestate_integration_dota2_coach.cfg"
-    )) {
-        $p = Join-Path $drive $sub
-        if (Test-Path -LiteralPath $p) {
-            $foundAny = $true
-            Write-Host "  找到：$p" -ForegroundColor White
+Write-Host "[检查 2/4] 扫描 Steam 全部游戏库与本机所有盘符的配置文件..." -ForegroundColor Yellow
+$candidateRoots = New-Object System.Collections.Generic.List[string]
+foreach ($reg in @(
+    @{ Path = "HKCU:\Software\Valve\Steam"; Name = "SteamPath" },
+    @{ Path = "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam"; Name = "InstallPath" },
+    @{ Path = "HKLM:\SOFTWARE\Valve\Steam"; Name = "InstallPath" }
+)) {
+    try {
+        if (Test-Path $reg.Path) {
+            $val = (Get-ItemProperty -Path $reg.Path -Name $reg.Name -ErrorAction SilentlyContinue).($reg.Name)
+            if ($val) {
+                $norm = $val -replace "/", "\"
+                if ((Test-Path -LiteralPath $norm) -and (-not $candidateRoots.Contains($norm))) {
+                    $candidateRoots.Add($norm)
+                }
+                $vdf = [System.IO.Path]::Combine($norm, "steamapps\libraryfolders.vdf")
+                if (Test-Path -LiteralPath $vdf) {
+                    $vdfText = Get-Content -LiteralPath $vdf -Raw -Encoding UTF8
+                    foreach ($m in [regex]::Matches($vdfText, '"path"\s+"([^"]+)"')) {
+                        $lib = $m.Groups[1].Value -replace "\\\\", "\"
+                        if ((Test-Path -LiteralPath $lib) -and (-not $candidateRoots.Contains($lib))) {
+                            $candidateRoots.Add($lib)
+                        }
+                    }
+                }
+            }
+        }
+    } catch {}
+}
+
+$existingRoots = Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | ForEach-Object { $_.Root }
+foreach ($root in $existingRoots) {
+    foreach ($sub in @("Program Files (x86)\Steam", "Program Files\Steam", "Steam", "SteamLibrary", "Games\SteamLibrary")) {
+        $cand = [System.IO.Path]::Combine($root, $sub)
+        if ((Test-Path -LiteralPath $cand) -and (-not $candidateRoots.Contains($cand))) {
+            $candidateRoots.Add($cand)
         }
     }
 }
+
+$foundAny = $false
+foreach ($lib in $candidateRoots) {
+    $dotaRoot = [System.IO.Path]::Combine($lib, "steamapps\common\dota 2 beta")
+    if (Test-Path -LiteralPath $dotaRoot) {
+        $hasExe = Test-Path -LiteralPath ([System.IO.Path]::Combine($dotaRoot, "game\bin\win64\dota2.exe"))
+        $cfgFile = [System.IO.Path]::Combine($dotaRoot, "game\dota\cfg\gamestate_integration\gamestate_integration_dota2_coach.cfg")
+        $hasCfg = Test-Path -LiteralPath $cfgFile
+        $foundAny = $true
+        $exeTag = if ($hasExe) { "有dota2.exe(真目录)" } else { "无exe(旧残留)" }
+        $cfgTag = if ($hasCfg) { "已装cfg" } else { "未装cfg" }
+        Write-Host ("  目录：{0}  [{1} | {2}]" -f $dotaRoot, $exeTag, $cfgTag) -ForegroundColor White
+    }
+}
 if (-not $foundAny) {
-    Write-Host "  未在常见路径发现配置文件。" -ForegroundColor Gray
+    Write-Host "  未在常见 Steam 库路径发现 dota 2 beta 目录（打开 Dota 2 后再运行本脚本可直接锁定真实路径）。" -ForegroundColor Gray
 }
 
 Write-Host ""
