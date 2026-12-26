@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 param(
     [int]$Rate = 1,
-    [int]$Volume = 100
+    [int]$Volume = 100,
+    [switch]$NoAck
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -142,8 +143,10 @@ while ($true) {
             [Console]::Beep(520, 200)
         }
     }
-    Write-Output "DONE"
-    [Console]::Out.Flush()
+    if (-not $NoAck) {
+        Write-Output "DONE"
+        [Console]::Out.Flush()
+    }
 }
 
 if ($synth) {

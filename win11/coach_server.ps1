@@ -99,7 +99,7 @@ function Start-TtsWorker {
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = "powershell.exe"
-        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$ttsWorkerPath`""
+        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$ttsWorkerPath`" -NoAck"
         $psi.UseShellExecute = $false
         $psi.RedirectStandardInput = $true
         $psi.RedirectStandardOutput = $true
