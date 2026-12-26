@@ -171,7 +171,7 @@
       "enabled": true,
       "category": "coach_core",
       "hero": "npc_dota_hero_chen",
-      "minClockSeconds": 902,
+      "minClockSeconds": 935,
       "minGold": 1400,
       "repeatCooldownSeconds": 50,
       "maxTriggers": 2,

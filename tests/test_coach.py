@@ -143,12 +143,12 @@ class CoachEngineBehaviorTest(unittest.TestCase):
         engine.process_gsi(make_gsi_packet(402))
         self.assertTrue(any("经验符马上刷新" in a["message"] for a in alerts))
 
-        # 6. 14:55 Shard deadline + 15:05 GSI dynamic Shard alert when gold >= 1400
+        # 6. 14:55 Shard deadline + 15:40 GSI dynamic follow-up Shard alert when gold >= 1400
         alerts.clear()
         engine.process_gsi(make_gsi_packet(895, gold=1450, has_shard=False))
         self.assertTrue(any("魔晶" in a["message"] for a in alerts))
         alerts.clear()
-        engine.process_gsi(make_gsi_packet(905, gold=1520, has_shard=False))
+        engine.process_gsi(make_gsi_packet(940, gold=1520, has_shard=False))
         self.assertTrue(any("钱够1400" in a["message"] for a in alerts))
 
         # 7. Buy Ghost Scepter -> immediately triggers emergency hotkey reminder!

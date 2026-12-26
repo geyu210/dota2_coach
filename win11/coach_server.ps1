@@ -404,8 +404,8 @@ function Process-GsiPayload($Payload) {
             }
         }
 
-        # 3. Chen 15:00 Shard alert
-        if ($state.heroName -eq "npc_dota_hero_chen" -and (-not $state.hasShard) -and $state.heroAlive -and $clockTime -ge 902 -and $state.gold -ge 1400 -and $state.shardAlertCount -lt 2 -and ($clockTime - $state.lastShardAlertClock) -ge 50) {
+        # 3. Chen 15:35 Shard follow-up alert (avoids double alert right after 14:55)
+        if ($state.heroName -eq "npc_dota_hero_chen" -and (-not $state.hasShard) -and $state.heroAlive -and $clockTime -ge 935 -and $state.gold -ge 1400 -and $state.shardAlertCount -lt 2 -and ($clockTime - $state.lastShardAlertClock) -ge 50) {
             $state.shardAlertCount += 1
             $state.lastShardAlertClock = $clockTime
             $null = Emit-Alert -Message "15分钟已到且钱够1400，立刻买魔晶招远古怪！" `

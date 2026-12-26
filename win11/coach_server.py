@@ -899,7 +899,8 @@ def run_chen_simulation(engine: CoachEngine, step_delay: float = 2.6) -> None:
             (380, 920, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
             (402, 950, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
             (800, 1280, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
-            (903, 1520, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
+            (895, 1450, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
+            (940, 1520, False, {"slot0": {"name": "item_orb_of_frost"}, "slot1": {"name": "item_bloodslinger"}}),
             (1325, 2650, True, {"slot0": {"name": "item_bloodslinger"}, "slot1": {"name": "item_ghost"}}),
             (1370, 2700, True, {"slot0": {"name": "item_bloodslinger"}, "slot1": {"name": "item_ghost"}}),
         ]
@@ -930,9 +931,25 @@ def run_chen_simulation(engine: CoachEngine, step_delay: float = 2.6) -> None:
     threading.Thread(target=_worker, name="chen-sim", daemon=True).start()
 
 
+class QuietThreadingHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that ignores benign client disconnects (e.g. closing browser tabs)."""
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        _, exc, _ = sys.exc_info()
+        if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def make_request_handler(engine: CoachEngine, speaker: AudioSpeaker, repo_root: Path):
     class CoachHTTPHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+
+        def handle(self) -> None:
+            try:
+                super().handle()
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+                return
 
         def log_message(self, format: str, *args: Any) -> None:
             # Keep terminal output clean for the player
@@ -1069,7 +1086,7 @@ def main() -> None:
     engine.on_alert = handle_alert
 
     handler_cls = make_request_handler(engine, speaker, REPO_ROOT)
-    server = ThreadingHTTPServer((args.host, args.port), handler_cls)
+    server = QuietThreadingHTTPServer((args.host, args.port), handler_cls)
 
     url = f"http://{args.host}:{args.port}/"
     print("====================================================", flush=True)
