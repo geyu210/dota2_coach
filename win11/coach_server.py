@@ -577,17 +577,9 @@ class CoachEngine:
                 self.active_preset = target_preset
                 if self.match_synced:
                     self._mark_past_reminders_fired(self.clock_time)
-            if hero_name == "npc_dota_hero_chen":
-                sys_voices = self.rules.get("systemVoices", {})
-                emitted.append(
-                    self._emit_alert(
-                        message="已识别英雄：陈 (Chen)，自动开启陈专属前15分钟节奏与魔晶提醒",
-                        speak_text="已识别英雄陈，自动开启前十五分钟拉野、莲花、经验符与魔晶提醒。",
-                        category="coach_core",
-                        tip="记得开局看阵容补 200 块魔棒，15 分钟准时买魔晶招远古怪",
-                        voice_id=str(sys_voices.get("chenDetected") or "xy-chen-detected"),
-                        source="gsi_auto",
-                    )
+                print(
+                    f"[自动切换] 已识别英雄 {hero_display_name(hero_name)}，静默切至「{self.rules['presets'][target_preset]['name']}」模板",
+                    flush=True,
                 )
         return emitted
 
@@ -919,7 +911,8 @@ class CoachEngine:
                 return emitted
 
             game_state = str(map_data.get("game_state") or "IDLE")
-            match_id = str(map_data.get("matchid") or map_data.get("match_id") or "")
+            raw_match_id = str(map_data.get("matchid") or map_data.get("match_id") or "").strip()
+            match_id = "" if raw_match_id in ("", "0", "None") else raw_match_id
             raw_clock = map_data.get("clock_time")
             paused = bool(map_data.get("paused", False))
 

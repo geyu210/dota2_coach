@@ -122,16 +122,20 @@ class CoachEngineBehaviorTest(unittest.TestCase):
         engine.update_settings({"preset": "support"})
         engine.manual_preset_override = False
 
-        # 1. Pre-game Chen detected -> auto switch to chen preset
-        engine.process_gsi(make_gsi_packet(-60, game_state="DOTA_GAMERULES_STATE_PRE_GAME"))
+        # 1. Pre-game Chen detected -> silently switches to chen preset with ZERO voice spam!
+        engine.process_gsi(make_gsi_packet(-60, match_id="0", game_state="DOTA_GAMERULES_STATE_PRE_GAME"))
         self.assertEqual(engine.active_preset, "chen")
-        self.assertTrue(any("陈" in a["message"] for a in alerts))
+        self.assertEqual(alerts, [])
 
-        # 2. Pre-game -00:55 control group + 00:48 first camp spawn
+        # 2. Pre-game -00:55 control group (and matchid resolving from "0" -> real ID must NOT double-fire!)
         alerts.clear()
-        engine.process_gsi(make_gsi_packet(-55, game_state="DOTA_GAMERULES_STATE_PRE_GAME"))
+        engine.process_gsi(make_gsi_packet(-55, match_id="0", game_state="DOTA_GAMERULES_STATE_PRE_GAME"))
         self.assertEqual(len(alerts), 1)
         self.assertIn("编队", alerts[0]["message"])
+
+        alerts.clear()
+        engine.process_gsi(make_gsi_packet(-52, match_id="999000111", game_state="DOTA_GAMERULES_STATE_PRE_GAME"))
+        self.assertEqual(alerts, [])
 
         alerts.clear()
         engine.process_gsi(make_gsi_packet(48))

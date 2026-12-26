@@ -7,7 +7,6 @@
     { "id": "xy-hero-stunned", "name": "晓伊 · 本体被控快看英雄", "url": "assets/xiaoyi/xy_hero_stunned.wav" },
     { "id": "xy-hero-critical", "name": "晓伊 · 血量危险交保命大招", "url": "assets/xiaoyi/xy_hero_critical.wav" },
     { "id": "xy-test-voice", "name": "晓伊 · 语音教练测试", "url": "assets/xiaoyi/xy_test_voice.wav" },
-    { "id": "xy-chen-detected", "name": "晓伊 · 已识别英雄陈", "url": "assets/xiaoyi/xy_chen_detected.wav" },
     { "id": "xy-gsi-magic-stick", "name": "晓伊 · 提醒补魔棒", "url": "assets/xiaoyi/xy_gsi_magic_stick.wav" },
     { "id": "xy-gsi-chen-shard", "name": "晓伊 · 钱够买魔晶招远古", "url": "assets/xiaoyi/xy_gsi_chen_shard.wav" },
     { "id": "xy-gsi-bloodslinger", "name": "晓伊 · 22分钟卖血腥榴弹", "url": "assets/xiaoyi/xy_gsi_bloodslinger.wav" },
@@ -57,8 +56,7 @@
     { "id": "xy-mid-wisdom", "name": "晓伊 · 中路配合抢经验符", "url": "assets/xiaoyi/xy_mid_wisdom.wav" }
   ],
   "systemVoices": {
-    "testVoice": "xy-test-voice",
-    "chenDetected": "xy-chen-detected"
+    "testVoice": "xy-test-voice"
   },
   "categories": [
     {

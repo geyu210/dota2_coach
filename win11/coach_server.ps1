@@ -299,7 +299,8 @@ function Process-GsiPayload($Payload) {
     }
 
     $gameState = [string]$map.game_state
-    $matchId = if ($map.matchid) { [string]$map.matchid } else { [string]$map.match_id }
+    $rawMatchId = if ($map.matchid) { [string]$map.matchid } else { [string]$map.match_id }
+    $matchId = if ($rawMatchId -eq "0") { "" } else { $rawMatchId.Trim() }
     $paused = [bool]$map.paused
     if ((-not $wasConnected) -or ($gameState -ne $state.lastLoggedGameState)) {
         $state.lastLoggedGameState = $gameState
@@ -351,11 +352,11 @@ function Process-GsiPayload($Payload) {
     if ($state.heroName -and (-not $state.manualOverride) -and $state.autoSwitchedHero -ne $state.heroName) {
         if ($settings.autoDetectChen -and $state.heroName -eq "npc_dota_hero_chen") {
             $state.autoSwitchedHero = $state.heroName
-            $state.activePreset = "chen"
-            if ($state.matchSynced) { Mark-PastReminders $clockTime }
-            $null = Emit-Alert -Message "已识别英雄：陈 (Chen)，自动开启陈专属前15分钟节奏与魔晶提醒" `
-                -SpeakText "已识别英雄陈，自动开启前十五分钟拉野、莲花、经验符与魔晶提醒。" `
-                -Category "coach_core" -Tip "15分钟准时留1400买魔晶招远古怪" -VoiceId "xy-chen-detected" -Source "gsi_auto"
+            if ($state.activePreset -ne "chen") {
+                $state.activePreset = "chen"
+                if ($state.matchSynced) { Mark-PastReminders $clockTime }
+                Write-Host "[自动切换] 已识别英雄陈，静默切至「陈专属」模板" -ForegroundColor Cyan
+            }
         }
     }
 
