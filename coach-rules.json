@@ -1,0 +1,767 @@
+{
+  "version": 11,
+  "defaultPreset": "chen",
+  "categories": [
+    {
+      "id": "lane_pull",
+      "name": "控线拉野",
+      "description": "对线期小野拉线控兵线窗口（01:15 起）",
+      "defaultEnabled": true
+    },
+    {
+      "id": "stack",
+      "name": "囤双野",
+      "description": "53秒拉双野节奏，自动避让莲花与经验符窗口",
+      "defaultEnabled": true
+    },
+    {
+      "id": "lotus",
+      "name": "抢莲花",
+      "description": "3/6/9/12/15分钟两段式：提前30秒推线 + 提前10秒占池",
+      "defaultEnabled": true
+    },
+    {
+      "id": "wisdom",
+      "name": "抢经验符",
+      "description": "7/14/21分钟两段式：提前40秒推线 + 提前18秒动身占点",
+      "defaultEnabled": true
+    },
+    {
+      "id": "rune",
+      "name": "赏金 / 河道符",
+      "description": "4/8/12分钟赏金符与2/4/6/8/10/12分钟中路神符",
+      "defaultEnabled": true
+    },
+    {
+      "id": "coach_core",
+      "name": "陈 / 节奏与GSI体检",
+      "description": "15分魔晶死节点、编队、视野、魔棒、保命装顺手格、防脱节与闲钱提醒",
+      "defaultEnabled": true
+    }
+  ],
+  "autoHeroPresets": {
+    "npc_dota_hero_chen": "chen"
+  },
+  "midHeroes": [
+    "npc_dota_hero_storm_spirit",
+    "npc_dota_hero_ember_spirit",
+    "npc_dota_hero_void_spirit",
+    "npc_dota_hero_queenofpain",
+    "npc_dota_hero_puck",
+    "npc_dota_hero_invoker",
+    "npc_dota_hero_nevermore",
+    "npc_dota_hero_lina",
+    "npc_dota_hero_leshrac",
+    "npc_dota_hero_tinker",
+    "npc_dota_hero_templar_assassin",
+    "npc_dota_hero_kunkka",
+    "npc_dota_hero_earthshaker",
+    "npc_dota_hero_sniper",
+    "npc_dota_hero_zuus",
+    "npc_dota_hero_necrolyte",
+    "npc_dota_hero_viper",
+    "npc_dota_hero_huskar",
+    "npc_dota_hero_pangolier",
+    "npc_dota_hero_tiny",
+    "npc_dota_hero_razor",
+    "npc_dota_hero_obsidian_destroyer",
+    "npc_dota_hero_death_prophet",
+    "npc_dota_hero_dragon_knight",
+    "npc_dota_hero_meepo",
+    "npc_dota_hero_broodmother",
+    "npc_dota_hero_arc_warden",
+    "npc_dota_hero_batrider",
+    "npc_dota_hero_primal_beast"
+  ],
+  "saveItems": {
+    "item_ghost": "绿杖",
+    "item_glimmer_cape": "微光披风",
+    "item_cyclone": "吹风",
+    "item_wind_waker": "大吹风",
+    "item_force_staff": "推推棒",
+    "item_hurricane_pike": "大推推"
+  },
+  "gsiRules": {
+    "magicStickCheck": {
+      "enabled": true,
+      "category": "coach_core",
+      "presets": ["chen", "support"],
+      "minClockSeconds": 95,
+      "maxClockSeconds": 240,
+      "minGold": 200,
+      "message": "对线换血频繁，记得补一个两百块魔棒",
+      "speakText": "对线换血频繁，记得补一个两百块魔棒",
+      "tip": "你最近三把都漏买魔棒，200块对线容错率极高"
+    },
+    "saveItemHotkey": {
+      "enabled": true,
+      "category": "coach_core",
+      "presets": ["chen", "support", "mid"],
+      "messageTemplate": "刚买出{item}，立刻放到最顺手的急救快捷键",
+      "speakTemplate": "刚买出{item}，立刻放到最顺手的急救快捷键",
+      "tip": "固定急救格肌肉记忆，避免打团手忙脚乱按漏保命装"
+    },
+    "chenShardAlert": {
+      "enabled": true,
+      "category": "coach_core",
+      "hero": "npc_dota_hero_chen",
+      "minClockSeconds": 902,
+      "minGold": 1400,
+      "repeatCooldownSeconds": 50,
+      "maxTriggers": 2,
+      "message": "15分钟已到且钱够1400，立刻买魔晶招远古怪！",
+      "speakText": "十五分钟已到，钱够一千四了，立刻买魔晶招远古怪",
+      "tip": "黑龙和花岗岩傀儡是陈中期攻城与光环质变点"
+    },
+    "bloodslingerSell": {
+      "enabled": true,
+      "category": "coach_core",
+      "presets": ["chen", "support"],
+      "minClockSeconds": 1320,
+      "message": "已过22分钟，考虑卖掉血腥榴弹腾格子并避免自伤",
+      "speakText": "已经过了二十二分钟，考虑卖掉血腥榴弹腾格子，避免后期自伤",
+      "tip": "20分钟后收益断崖下跌，且中持续掉血技能时容易把自己按死"
+    },
+    "unspentGold": {
+      "enabled": true,
+      "category": "coach_core",
+      "presets": ["chen", "support"],
+      "minClockSeconds": 960,
+      "minGold": 2500,
+      "sustainSeconds": 40,
+      "repeatCooldownSeconds": 300,
+      "messageTemplate": "兜里闲钱已有 {gold} 块，记得及时买保命装或团队光环",
+      "speakTemplate": "兜里闲钱超过两千五了，记得及时变现保命装或团队光环",
+      "tip": "别攒三四千闲钱打决胜团，优先换成大绿鞋、赤红甲、微光或永恒之盘"
+    }
+  },
+  "presets": {
+    "chen": {
+      "name": "陈专属",
+      "subtitle": "前15分钟宝宝囤野 + 莲花/经验符两段式 + 15分魔晶死节点",
+      "reminders": [
+        {
+          "seconds": 5,
+          "category": "coach_core",
+          "message": "按 Ctrl + F1 编队",
+          "speakText": "按 Control 加 F1 编队",
+          "tip": "顺手把宝宝编好队，对线压制更流畅",
+          "voiceId": "builtin-control-group"
+        },
+        {
+          "seconds": 48,
+          "category": "lane_pull",
+          "message": "野怪马上刷新，招第一只怪并检查封野眼",
+          "speakText": "野怪马上首次刷新，准备招第一只怪，顺便检查封野眼",
+          "tip": "01:00 刷野；大野找网怪/冰魔/人马，小野找鬼魂/女妖",
+          "voiceId": ""
+        },
+        {
+          "seconds": 70,
+          "category": "lane_pull",
+          "message": "小野拉线窗口（01:15），看兵线决定拉不拉",
+          "speakText": "小野拉线时间快到了，兵线太前就顺手拉一波",
+          "tip": "01:15 拉小野控线；若线权占优直接压人",
+          "voiceId": ""
+        },
+        {
+          "seconds": 103,
+          "category": "stack",
+          "message": "宝宝走位囤双野（01:53 拉出）",
+          "speakText": "切宝宝走位，准备五十三秒拉双野",
+          "tip": "本体继续线上压人，用一只野怪远程拉双野",
+          "voiceId": ""
+        },
+        {
+          "seconds": 150,
+          "category": "lotus",
+          "message": "提前推线！30秒后抢第一朵莲花",
+          "speakText": "提前推兵线，三十秒后抢第一朵莲花",
+          "tip": "用宝宝把 02:30 这波兵推进塔，白嫖 03:00 莲花",
+          "voiceId": ""
+        },
+        {
+          "seconds": 170,
+          "category": "lotus",
+          "message": "莲花马上刷新，立刻占池",
+          "speakText": "莲花马上刷新，立刻占池",
+          "tip": "站进莲花池稳拿回复道具",
+          "voiceId": "builtin-lotus"
+        },
+        {
+          "seconds": 223,
+          "category": "rune",
+          "message": "4分钟赏金符 + 宝宝顺手囤双野",
+          "speakText": "赏金符快刷新，顺手用宝宝拉双野",
+          "tip": "04:00 赏金符刷新，53 秒同步用宝宝拉野",
+          "voiceId": "builtin-bounty-soon"
+        },
+        {
+          "seconds": 283,
+          "category": "stack",
+          "message": "宝宝囤双野，准备 5 分钟攻城车磨塔",
+          "speakText": "宝宝准备拉双野，同时注意五分钟攻城车推进",
+          "tip": "05:00 第一辆攻城车出兵，陈带宝宝压塔极强",
+          "voiceId": ""
+        },
+        {
+          "seconds": 330,
+          "category": "lotus",
+          "message": "提前推线！30秒后 6 分钟莲花 + 中路首波功能符",
+          "speakText": "提前推线，三十秒后六分钟莲花和中路功能符",
+          "tip": "有视野和状态时可考虑支援中路抢 6 分钟符",
+          "voiceId": ""
+        },
+        {
+          "seconds": 350,
+          "category": "lotus",
+          "message": "莲花马上刷新（同时中路 6 分钟神符）",
+          "speakText": "莲花和中路六分钟神符马上刷新",
+          "tip": "先占莲花池或帮中路控符",
+          "voiceId": ""
+        },
+        {
+          "seconds": 380,
+          "category": "wisdom",
+          "message": "40秒后 7 分钟经验符！立刻推线留状态",
+          "speakText": "四十秒后七分钟经验符，立刻推线留状态，别去拉野",
+          "tip": "战略优先级最高：把 06:30 兵线推进塔，准备保自家或偷对面经验神龛",
+          "voiceId": ""
+        },
+        {
+          "seconds": 402,
+          "category": "wisdom",
+          "message": "经验符马上刷新！立刻动身占点",
+          "speakText": "经验符马上刷新，请注意！立刻动身占点",
+          "tip": "提前走过去占位置，留足 3 秒站圈时间",
+          "voiceId": "builtin-wisdom-soon"
+        },
+        {
+          "seconds": 463,
+          "category": "rune",
+          "message": "8分钟赏金符 + 宝宝顺手囤一波大野",
+          "speakText": "赏金符快刷新，宝宝顺手囤一波大野",
+          "tip": "08:00 赏金符与 07:53 囤野同步完成",
+          "voiceId": "builtin-bounty-soon"
+        },
+        {
+          "seconds": 510,
+          "category": "lotus",
+          "message": "提前推线！30秒后抢 9 分钟莲花",
+          "speakText": "提前推线，三十秒后抢九分钟莲花",
+          "tip": "顺手检查兵线和敌方辅助位置",
+          "voiceId": ""
+        },
+        {
+          "seconds": 530,
+          "category": "lotus",
+          "message": "莲花马上刷新",
+          "speakText": "莲花马上刷新",
+          "tip": "吃掉 09:00 莲花",
+          "voiceId": "builtin-lotus"
+        },
+        {
+          "seconds": 583,
+          "category": "stack",
+          "message": "宝宝囤双野，10分钟攻城车准备拔外塔",
+          "speakText": "宝宝准备拉双野，十分钟攻城车到了，准备抱团拔一塔",
+          "tip": "拔掉边路一塔后喊队友抱团推中",
+          "voiceId": ""
+        },
+        {
+          "seconds": 643,
+          "category": "stack",
+          "message": "用宝宝帮大哥囤一波远古或大野",
+          "speakText": "顺手用宝宝帮大哥囤一波远古或大野",
+          "tip": "让大哥经济提速，弥补堆野短板",
+          "voiceId": ""
+        },
+        {
+          "seconds": 690,
+          "category": "lotus",
+          "message": "30秒后 12 分钟莲花与赏金符，顺便补假眼",
+          "speakText": "三十秒后十二分钟莲花和赏金符，顺便检查假眼库存",
+          "tip": "12分钟前后保持进攻眼位，视野不断档",
+          "voiceId": ""
+        },
+        {
+          "seconds": 710,
+          "category": "lotus",
+          "message": "莲花和赏金符马上刷新",
+          "speakText": "莲花马上刷新",
+          "tip": "顺手拿掉 12:00 莲花和赏金符",
+          "voiceId": "builtin-lotus"
+        },
+        {
+          "seconds": 735,
+          "category": "coach_core",
+          "message": "进入中期节奏：跟紧核心抱团推塔，别单人深插眼",
+          "speakText": "进入十二分钟中期节奏，跟紧核心抱团推塔，别单人深入野区送节奏",
+          "tip": "12-17分钟最容易游走脱节，保持跟大哥一起推进",
+          "voiceId": ""
+        },
+        {
+          "seconds": 763,
+          "category": "stack",
+          "message": "宝宝顺手囤一波远古野",
+          "speakText": "宝宝顺手囤一波远古野",
+          "tip": "15分钟买完魔晶就能直接收远古怪或帮大哥刷",
+          "voiceId": ""
+        },
+        {
+          "seconds": 800,
+          "category": "wisdom",
+          "message": "40秒后 14 分钟经验符！同时留 1400 块买魔晶",
+          "speakText": "四十秒后十四分钟经验符，立刻提前走位，同时留好一千四买十五分钟魔晶",
+          "tip": "14分钟线期已结束，必须提前动身；别把魔晶钱花光",
+          "voiceId": ""
+        },
+        {
+          "seconds": 822,
+          "category": "wisdom",
+          "message": "14分钟经验符马上刷新，立刻抢点",
+          "speakText": "经验符马上刷新，请注意！立刻抢点",
+          "tip": "抢到就是巨额经验差",
+          "voiceId": "builtin-wisdom-soon"
+        },
+        {
+          "seconds": 870,
+          "category": "coach_core",
+          "message": "30秒后 15 分钟大节点：魔晶 + 魔方 + 大莲花",
+          "speakText": "三十秒后十五分钟大节点，准备准时买魔晶招远古，同时大莲花和魔方刷新",
+          "tip": "7.42 版本魔方 15:00 刷新，提前和队友沟通并准备买魔晶",
+          "voiceId": ""
+        },
+        {
+          "seconds": 895,
+          "category": "coach_core",
+          "message": "15分钟到！立刻买魔晶招远古黑龙或花岗岩傀儡",
+          "speakText": "十五分钟到了，立刻买魔晶招远古怪",
+          "tip": "若 GSI 检测到你已买魔晶，将自动跳过此提醒",
+          "skipIfHasShard": true,
+          "voiceId": ""
+        },
+        {
+          "seconds": 1065,
+          "category": "lotus",
+          "message": "18分钟大莲花即将刷新",
+          "speakText": "十八分钟莲花马上刷新",
+          "tip": "顺路经过池子记得拿",
+          "voiceId": "builtin-lotus"
+        },
+        {
+          "seconds": 1225,
+          "category": "wisdom",
+          "message": "35秒后 21 分钟经验符 + 莲花双刷新",
+          "speakText": "三十五秒后二十一分钟经验符和莲花双刷新，提前靠拢",
+          "tip": "21:00 同时刷经验神龛和大莲花",
+          "voiceId": ""
+        },
+        {
+          "seconds": 1242,
+          "category": "wisdom",
+          "message": "21分钟经验符与莲花马上刷新",
+          "speakText": "二十一分钟经验符和莲花马上刷新，请注意",
+          "tip": "优先保/抢经验符，顺手拿莲花",
+          "voiceId": ""
+        },
+        {
+          "seconds": 1645,
+          "category": "wisdom",
+          "message": "35秒后 28 分钟经验符，提前集合视野",
+          "speakText": "三十五秒后二十八分钟经验符刷新，提前靠拢",
+          "tip": "后期单抓高危期，别孤身去抢",
+          "voiceId": ""
+        },
+        {
+          "seconds": 1662,
+          "category": "wisdom",
+          "message": "28分钟经验符马上刷新",
+          "speakText": "经验符马上刷新，请注意",
+          "tip": "和队友一起控点",
+          "voiceId": "builtin-wisdom-soon"
+        }
+      ]
+    },
+    "support": {
+      "name": "双辅助 (4/5)",
+      "subtitle": "通用边路辅助：前15分钟控线拉野 + 囤双野 + 两段式莲花与经验符",
+      "reminders": [
+        {
+          "seconds": 5,
+          "category": "coach_core",
+          "message": "按 Ctrl + F1 编队",
+          "speakText": "按 Control 加 F1 编队",
+          "tip": "开局检查真假眼和出门装",
+          "voiceId": "builtin-control-group"
+        },
+        {
+          "seconds": 48,
+          "category": "lane_pull",
+          "message": "野怪马上刷新，检查封野眼与反眼",
+          "speakText": "野怪马上首次刷新，检查自家和对方野区有没有封野眼",
+          "tip": "01:00 刷野，提前站好反眼位或封对面大野",
+          "voiceId": ""
+        },
+        {
+          "seconds": 70,
+          "category": "lane_pull",
+          "message": "01:15 小野拉线窗口（看兵线位置）",
+          "speakText": "小野拉线窗口快到了，兵线太前就拉一波",
+          "tip": "01:15 拉小野或 01:18 拉大野控兵线",
+          "voiceId": ""
+        },
+        {
+          "seconds": 103,
+          "category": "stack",
+          "message": "准备拉双野（01:53 拉出）",
+          "speakText": "准备五十三秒拉双野",
+          "tip": "53–55 秒把野怪拉出刷新框，叠加后拉线能吃光整波兵",
+          "voiceId": "builtin-pull-camp"
+        },
+        {
+          "seconds": 130,
+          "category": "lane_pull",
+          "message": "02:15 拉线窗口（半拉或拉双野）",
+          "speakText": "两分十五秒拉线窗口，注意控兵线",
+          "tip": "兵线推过河道就立刻拉野回控",
+          "voiceId": ""
+        },
+        {
+          "seconds": 150,
+          "category": "lotus",
+          "message": "提前推线！30秒后抢第一朵莲花",
+          "speakText": "提前推线，三十秒后抢第一朵莲花",
+          "tip": "把 02:30 兵线推进塔才能稳吃 03:00 莲花",
+          "voiceId": ""
+        },
+        {
+          "seconds": 170,
+          "category": "lotus",
+          "message": "莲花马上刷新，立刻占池",
+          "speakText": "莲花马上刷新",
+          "tip": "先占池子逼退对面辅助",
+          "voiceId": "builtin-lotus"
+        },
+        {
+          "seconds": 190,
+          "category": "lane_pull",
+          "message": "03:15 拉线控线窗口",
+          "speakText": "三分十五秒拉线窗口，看兵线决定拉不拉",
+          "tip": "吃完莲花顺手把推出去的兵线拉回来",
+          "voiceId": ""
+        },
+        {
+          "seconds": 223,
+          "category": "rune",
+          "message": "4分钟赏金符 + 顺手拉双野",
+          "speakText": "赏金符快刷新，顺手拉一波双野",
+          "tip": "04:00 赏金符与 03:53 囤野顺路做",
+          "voiceId": "builtin-bounty-soon"
+        },
+        {
+          "seconds": 283,
+          "category": "stack",
+          "message": "准备拉双野，注意 5 分钟攻城车",
+          "speakText": "准备拉野，同时注意五分钟攻城车",
+          "tip": "53 秒拉野；别让对面借攻城车白磨一塔",
+          "voiceId": "builtin-pull-camp"
+        },
+        {
+          "seconds": 325,
+          "category": "lotus",
+          "message": "提前推线！35秒后 6 分钟莲花 + 中路首波功能符",
+          "speakText": "提前推线，准备六分钟莲花和中路首个功能符",
+          "tip": "4/5号位看情况提前游中帮抢 6 分钟符，或保边路吃莲花",
+          "voiceId": ""
+        },
+        {
+          "seconds": 350,
+          "category": "lotus",
+          "message": "莲花与 6 分钟中路神符马上刷新",
+          "speakText": "莲花和中路六分钟神符马上刷新",
+          "tip": "执行抢莲花或控中符",
+          "voiceId": ""
+        },
+        {
+          "seconds": 380,
+          "category": "wisdom",
+          "message": "40秒后 7 分钟经验符！立刻推线留状态",
+          "speakText": "四十秒后七分钟经验符，立刻推线留状态，准备抢经验",
+          "tip": "放弃拉野，全力把兵线推进塔并提前往经验神龛靠",
+          "voiceId": ""
+        },
+        {
+          "seconds": 402,
+          "category": "wisdom",
+          "message": "经验符马上刷新！立刻动身占点",
+          "speakText": "经验符马上刷新，请注意！立刻动身占点",
+          "tip": "提前站好位置，留出 3 秒站圈读条时间",
+          "voiceId": "builtin-wisdom-soon"
+        },
+        {
+          "seconds": 463,
+          "category": "rune",
+          "message": "8分钟赏金符 + 顺手囤大野",
+          "speakText": "赏金符快刷新，顺手囤一波野",
+          "tip": "顺路囤野帮核心补发育",
+          "voiceId": "builtin-bounty-soon"
+        },
+        {
+          "seconds": 510,
+          "category": "lotus",
+          "message": "提前推线！30秒后抢 9 分钟莲花",
+          "speakText": "提前推线，三十秒后抢九分钟莲花",
+          "tip": "提前抢线权和视野",
+          "voiceId": ""
+        },
+        {
+          "seconds": 530,
+          "category": "lotus",
+          "message": "莲花马上刷新",
+          "speakText": "莲花马上刷新",
+          "tip": "拿掉 09:00 莲花",
+          "voiceId": "builtin-lotus"
+        },
+        {
+          "seconds": 583,
+          "category": "stack",
+          "message": "帮大哥囤野，注意 10 分钟攻城车",
+          "speakText": "准备拉野帮大哥囤双野，同时注意十分钟攻城车",
+          "tip": "53 秒囤野，10 分钟是常见拔一塔节点",
+          "voiceId": "builtin-pull-camp"
+        },
+        {
+          "seconds": 643,
+          "category": "stack",
+          "message": "帮大哥囤一波三角区或大野",
+          "speakText": "顺手帮大哥囤一波远古或大野",
+          "tip": "10–15分钟路过野区顺手拉一波，收益极高",
+          "voiceId": ""
+        },
+        {
+          "seconds": 690,
+          "category": "lotus",
+          "message": "30秒后 12 分钟莲花 + 赏金符，顺便补假眼",
+          "speakText": "三十秒后十二分钟莲花和赏金符，记得检查假眼和烟",
+          "tip": "12分钟前后补好关键视野",
+          "voiceId": ""
+        },
+        {
+          "seconds": 710,
+          "category": "lotus",
+          "message": "莲花与赏金符马上刷新",
+          "speakText": "莲花马上刷新",
+          "tip": "顺路收花和赏金符",
+          "voiceId": "builtin-lotus"
+        },
+        {
+          "seconds": 763,
+          "category": "stack",
+          "message": "帮核心囤一波远古或大野",
+          "speakText": "顺手帮大哥囤一波野",
+          "tip": "持续为大哥提供野区资源",
+          "voiceId": "builtin-pull-camp"
+        },
+        {
+          "seconds": 800,
+          "category": "wisdom",
+          "message": "40秒后 14 分钟经验符！提前集合抢点",
+          "speakText": "四十秒后十四分钟经验符，提前动身过去占点",
+          "tip": "中期必须提前 30–40 秒动身，10 秒赶不过去",
+          "voiceId": ""
+        },
+        {
+          "seconds": 822,
+          "category": "wisdom",
+          "message": "14分钟经验符马上刷新，立刻抢点",
+          "speakText": "经验符马上刷新，请注意",
+          "tip": "站圈吃经验或防对面偷",
+          "voiceId": "builtin-wisdom-soon"
+        },
+        {
+          "seconds": 870,
+          "category": "coach_core",
+          "message": "30秒后 15 分钟节点：大莲花 + 魔晶 + 魔方刷新",
+          "speakText": "三十秒后十五分钟节点，大莲花、魔晶和魔方同时刷新",
+          "tip": "7.42 版本魔方 15:00 刷新，看阵容决定打魔方还是推塔",
+          "voiceId": ""
+        },
+        {
+          "seconds": 1065,
+          "category": "lotus",
+          "message": "18分钟大莲花即将刷新",
+          "speakText": "十八分钟莲花马上刷新",
+          "tip": "顺路收取",
+          "voiceId": "builtin-lotus"
+        },
+        {
+          "seconds": 1225,
+          "category": "wisdom",
+          "message": "35秒后 21 分钟经验符 + 莲花双刷新",
+          "speakText": "三十五秒后二十一分钟经验符和莲花双刷新",
+          "tip": "提前做好视野",
+          "voiceId": ""
+        },
+        {
+          "seconds": 1242,
+          "category": "wisdom",
+          "message": "21分钟经验符与莲花马上刷新",
+          "speakText": "二十一分钟经验符和莲花马上刷新，请注意",
+          "tip": "优先保/抢经验符",
+          "voiceId": ""
+        },
+        {
+          "seconds": 1645,
+          "category": "wisdom",
+          "message": "35秒后 28 分钟经验符，提前集合",
+          "speakText": "三十五秒后二十八分钟经验符，提前跟队友靠拢",
+          "tip": "注意别单人走黑区被抓",
+          "voiceId": ""
+        },
+        {
+          "seconds": 1662,
+          "category": "wisdom",
+          "message": "28分钟经验符马上刷新",
+          "speakText": "经验符马上刷新，请注意",
+          "tip": "控好经验点",
+          "voiceId": "builtin-wisdom-soon"
+        }
+      ]
+    },
+    "mid": {
+      "name": "中路 (2)",
+      "subtitle": "中路前15分钟：提前推线抢圣水/功能符 + 顺手囤野 + 关键视野",
+      "reminders": [
+        {
+          "seconds": 5,
+          "category": "coach_core",
+          "message": "按 Ctrl + F1 编队",
+          "speakText": "按 Control 加 F1 编队",
+          "tip": "卡好第一波兵线",
+          "voiceId": "builtin-control-group"
+        },
+        {
+          "seconds": 100,
+          "category": "rune",
+          "message": "20秒后 2 分钟圣水符，提前推兵线",
+          "speakText": "二十秒后两分钟圣水符，提前推兵线准备控符",
+          "tip": "把 01:30 兵线推进对面塔下再下河道",
+          "voiceId": ""
+        },
+        {
+          "seconds": 112,
+          "category": "rune",
+          "message": "中路圣水符快要刷新（顺便 01:53 可囤野）",
+          "speakText": "中路神符快要刷新",
+          "tip": "下河道抢圣水符，顺手拉中路近点野怪",
+          "voiceId": "builtin-rune-soon"
+        },
+        {
+          "seconds": 220,
+          "category": "rune",
+          "message": "20秒后 4 分钟圣水符，推线准备控符",
+          "speakText": "二十秒后四分钟圣水符，推线准备控符",
+          "tip": "03:53 顺路拉近点中立野怪再吃圣水符",
+          "voiceId": ""
+        },
+        {
+          "seconds": 232,
+          "category": "rune",
+          "message": "中路 4 分钟圣水符快要刷新",
+          "speakText": "中路神符快要刷新",
+          "tip": "拿圣水符补满瓶子准备到 6 级",
+          "voiceId": "builtin-rune-soon"
+        },
+        {
+          "seconds": 325,
+          "category": "coach_core",
+          "message": "准备买中路假眼，准备争 6 分钟首个功能符",
+          "speakText": "中路买假眼",
+          "tip": "05:30 前运假眼占位，提前叫辅助帮控 6 分钟符",
+          "voiceId": "builtin-mid-ward"
+        },
+        {
+          "seconds": 340,
+          "category": "rune",
+          "message": "20秒后 6 分钟首个功能符！把兵线推进去",
+          "speakText": "二十秒后六分钟首个功能符，立刻推线占位",
+          "tip": "抢到双倍/急速/回复直接带边路节奏",
+          "voiceId": ""
+        },
+        {
+          "seconds": 351,
+          "category": "rune",
+          "message": "中路六分钟神符马上刷新",
+          "speakText": "中路六分钟神符马上刷新",
+          "tip": "第一时间吃符，顺手看边路击杀机会",
+          "voiceId": "builtin-rune-six-soon"
+        },
+        {
+          "seconds": 395,
+          "category": "wisdom",
+          "message": "25秒后 7 分钟经验符，看机会支援边路抢点",
+          "speakText": "二十五秒后七分钟经验符，有状态可以配合辅助抢点",
+          "tip": "有好符或兵线优势时顺路帮抢经验神龛",
+          "voiceId": ""
+        },
+        {
+          "seconds": 462,
+          "category": "rune",
+          "message": "18秒后 8 分钟功能符，提前推线",
+          "speakText": "中路神符快要刷新",
+          "tip": "同时 08:00 赏金符刷新，吃完符看游走",
+          "voiceId": "builtin-rune-soon"
+        },
+        {
+          "seconds": 525,
+          "category": "stack",
+          "message": "顺手囤一波中路近点大野（08:53 拉出）",
+          "speakText": "准备拉野",
+          "tip": "补经济提速关键装",
+          "voiceId": "builtin-pull-camp"
+        },
+        {
+          "seconds": 582,
+          "category": "rune",
+          "message": "18秒后 10 分钟功能符 + 攻城车",
+          "speakText": "中路神符快要刷新",
+          "tip": "控符并保中一塔或推对面中一塔",
+          "voiceId": "builtin-rune-soon"
+        },
+        {
+          "seconds": 685,
+          "category": "coach_core",
+          "message": "检查中路视野补眼，35秒后 12 分钟功能符",
+          "speakText": "检查中路是否需要补眼，三十五秒后十二分钟功能符",
+          "tip": "补好河道眼，防对面抱团抓中",
+          "voiceId": ""
+        },
+        {
+          "seconds": 705,
+          "category": "rune",
+          "message": "12分钟功能符快要刷新",
+          "speakText": "中路神符快要刷新",
+          "tip": "抢 12:00 功能符带团推进",
+          "voiceId": "builtin-rune-soon"
+        },
+        {
+          "seconds": 805,
+          "category": "wisdom",
+          "message": "35秒后 14 分钟经验符，准备带队抢点或开雾",
+          "speakText": "三十五秒后十四分钟经验符，准备配合辅助抢点",
+          "tip": "中单带节奏打一波 14 分钟经验团极容易扩大优势",
+          "voiceId": ""
+        },
+        {
+          "seconds": 870,
+          "category": "coach_core",
+          "message": "30秒后 15 分钟魔方与魔晶节点",
+          "speakText": "三十秒后十五分钟魔方和魔晶节点，看情况集合打魔方",
+          "tip": "7.42 版本魔方 15:00 刷新，提前留状态",
+          "voiceId": ""
+        }
+      ]
+    }
+  }
+}

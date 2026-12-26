@@ -4,3 +4,7 @@ Thumbs.db
 node_modules/
 dist/
 coverage/
+
+__pycache__/
+*.pyc
+win11/coach_settings.json

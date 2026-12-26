@@ -1,81 +1,49 @@
-# Dota2 Coach
+# Dota2 Coach · 知微语音教练
 
-A static browser toolkit for Dota 2 lane reminders and replay downloads.
+专为 Dota 2（适配 7.42 版本节奏）打造的**电脑后台自动语音教练 + 网页仪表盘 + 录像下载解压工具**。
 
-## Features
+重点强化 **前 15 分钟拉野/囤野、抢莲花、抢经验符（经验神龛）**，并针对 **陈 (Chen) / 双辅助 (4·5) / 中路 (2)** 量身定制了打法模板与官方 GSI 实时体检。
 
-- Start, pause, resume, and reset a match timer.
-- Start from Dota 2's `-01:30` pre-game countdown.
-- Sync the timer with common time buttons such as `-01:30`, `00:00`, `00:35`, or `06:50`.
-- Switch between mid-lane and side-lane preset schedules.
-- Edit reminder times with minute / second controls instead of typing colons.
-- Choose a custom voice for each reminder.
-- Use bundled project voices from the `assets` folder.
-- Import local audio files into the browser voice library.
-- Save reminder settings and imported voices locally in the browser.
-- Export or import a full JSON config backup.
-- Show in-page alerts, play a short tone, and optionally use browser notifications.
-- Switch between the lane reminder workspace and the replay download workspace from the home page.
-- Look up a match by ID or pasted Dota 2 / OpenDota link and generate its Valve replay URL.
-- Copy a replay URL or open the `.dem.bz2` download directly in a new tab.
-- Run on GitHub Pages with no backend and no build step.
+---
 
-## Presets
+## Windows 11 全自动语音教练（强烈推荐，两步搞定）
 
-### Mid
+通过 Valve 官方 **Game State Integration (GSI)** 直连本机 Dota 2 客户端（100% 合规，无需管理员权限，不涉及任何内存读取）：
 
-- two-minute rune reminders around 2, 4, 6, 8, and 10 minutes
-- mid ward reminders
-- optional regroup / ward check reminders
+- **自动对时 & 自动暂停**：进局自动同步精确到秒的游戏时间，路人局有人暂停自动冻结，再也不会表歪。
+- **后台直接出声**：电脑后台原生播放内置 WAV 与 Windows 11 中文语音，即使关闭或最小化浏览器也能准时报点。
+- **自动识别英雄「陈」**：选到陈自动切换「陈专属」模式，并实时开启专属体检（开局魔棒、15 分钟魔晶死节点、保命装拖急救快捷键、22 分钟卖血腥榴弹、兜里闲钱 > 2500 提醒）。
 
-### Side
+### 安装与使用（仅首次需要第 1 步）
 
-- pull-camp reminders every minute in the first 10 minutes
-- lotus reminders every 3 minutes
-- wisdom rune reminders at 7, 14, 21, and 28 minutes
+1. **双击 [`win11/1_一键安装Dota2联动.bat`](win11/1_一键安装Dota2联动.bat)**
+   - 自动扫描 Steam 盘符定位 Dota 2，把官方配置文件写入 `game\dota\cfg\gamestate_integration\`。
+   - 自动将 `-gamestateintegration` 复制到剪贴板；打开 Steam → 右键 **Dota 2** → **属性** → **通用** → **启动选项**，粘贴 `-gamestateintegration`（若游戏开着重启一次）。
+2. **以后每次开打前，双击 [`win11/2_启动语音教练.bat`](win11/2_启动语音教练.bat)**
+   - 有 Python 3 自动走轻量 Python 引擎；没装 Python 也能自动用 Windows 11 原生 PowerShell 引擎运行，零安装依赖。
+   - 自动打开本地仪表盘 `http://127.0.0.1:41234/`（不看界面时关掉网页也能在后台继续播报）。
+3. **赛前验证（可选）：双击 [`win11/3_测试语音与模拟陈对局.bat`](win11/3_测试语音与模拟陈对局.bat)**
+   - 立刻测试喇叭音量，并可一键演练一局陈 `00:05 → 22:05` 的完整节奏与 GSI 体检。
 
-## Local Preview
+---
 
-Open `index.html` directly in a browser, or run a tiny local server:
+## 三套实战模板（全部采用无冲突两段式提前量）
 
-```bash
-python3 -m http.server 8080
-```
+全部规则统一维护在 [`coach-rules.json`](coach-rules.json)，页面上方支持**按类别一键开关**（`控线拉野` / `囤双野` / `抢莲花` / `抢经验符` / `赏金·河道符` / `陈与GSI体检`）：
 
-Then open `http://localhost:8080`.
+1. **陈专属 (`chen`)**
+   - `00:48` 首波刷野招怪与反封野眼 → `01:10` 小野拉线窗口 → `01:43` 起按非冲突分钟提醒**切宝宝顺手拉双野**（自动避开莲花与经验符窗口，彻底告别 `00:35` 假警报和 `06:35` 反向拉野冲突）。
+   - **莲花两段式**：`02:30 / 05:30 / 08:30 / 11:30` 提前 30 秒推线抢线权 + `x:50` 占池。
+   - **经验符两段式**：`06:20 / 13:20` 提前 40 秒推线留状态 + `06:42 / 13:42` 动身占点（留足 3 秒站圈读条）。
+   - **陈专属节点**：`04:43 / 09:43` 攻城车推塔、`12:15` 防中期脱节、`13:20` 留 1400 块、`14:30` 15 分钟魔方/魔晶/大莲花、`14:55` 魔晶死节点（已买则自动跳过）。
+2. **双辅助 (`support`, 4/5 号位)**
+   - 覆盖前 15 分钟控线拉野、囤双野、两段式莲花、两段式经验符、4/8/12 分钟赏金符、6 分钟游中控符与 15 分钟魔方节点。
+3. **中路 (`mid`, 2 号位)**
+   - 2/4 分钟圣水符提前 20 秒推线 + 顺手拉野、5:25 买假眼、6/8/10/12 分钟功能符提前推线、7/14 分钟配合抢经验符。
 
-## Settings and Voices
+---
 
-The page saves reminder settings in browser storage. Imported audio files are stored in the browser's local database for this site.
+## 纯网页 / GitHub Pages 模式 & 录像下载
 
-Bundled voice files live in `assets/` and are listed in `app.js` under `BUNDLED_VOICES`. If new voice files are committed into the project, add them there so the page can offer them in the voice selector.
-
-Good next voice additions:
-
-- 边路拉野时间到了
-- 买真眼 / 反眼
-- 检查 TP 支援
-- 赏金符已经刷新
-
-Use **导出配置** to download a JSON backup that includes:
-
-- reminder times and messages
-- each reminder's selected voice
-- imported custom voice files
-- the reminder on/off state
-
-Use **导入配置** to restore the same setup in another browser or device.
-
-## Replay Downloads
-
-Open the **录像下载** workspace, enter a Dota 2 match ID, and select **查询录像**. The page reads the match's public metadata, then builds the replay URL from its server cluster and replay salt. You can also paste a full match link instead of entering the ID manually.
-
-The downloaded file is a compressed `.dem.bz2` replay. After decompression, rename `match_id_replay_salt.dem` to `match_id.dem` before putting it in Dota 2's `replays` folder. Replay availability depends on Valve's replay servers; older matches may no longer be downloadable. If you already know the cluster and replay salt, the advanced section can generate the URL without querying the match API.
-
-## GitHub Pages
-
-1. Push this repository to GitHub.
-2. Open repository settings.
-3. Go to Pages.
-4. Choose the `main` branch and the root folder.
-5. Save, then open the Pages URL after GitHub finishes publishing.
+- 不运行 Win11 后台脚本时，直接访问 GitHub Pages 也可作为独立计时教练使用（已修复后台标签页降频吞提醒、Safari/移动端音频未解锁、手动同步时间被覆盖和下拉框闪烁等问题，新增 Web Worker 计时与语音队列、一键 `00:00` 出兵对齐、空格暂停）。
+- 顶部切换到 **02 录像下载**，可输入比赛 ID 或 OpenDota 链接生成 Valve 官方录像地址，并支持本机浏览器直接解压 `.dem.bz2` 为 `比赛ID.dem`（不上传文件）。

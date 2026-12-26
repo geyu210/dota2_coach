@@ -5,124 +5,121 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Dota 2 对线提醒与录像下载工具。"
+      content="Dota 2 陈/辅助/中路前15分钟自动语音教练（支持 Win11 GSI 实时联动）与录像下载工具。"
     />
     <meta name="theme-color" content="#171816" />
-    <title>Dota2 Coach</title>
+    <title>Dota2 Coach · 知微语音教练</title>
     <script>
       document.documentElement.dataset.view = window.location.hash.toLowerCase().includes("replay")
         ? "replay"
         : "reminder";
     </script>
     <link rel="icon" href="assets/lane-map.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=20" />
   </head>
   <body>
     <main class="app-shell">
       <header class="app-header">
         <div class="brand-block">
-          <div class="brand-kicker"><span class="brand-dot" aria-hidden="true"></span>DOTA 2 MATCH DAY TOOLKIT</div>
+          <div class="brand-kicker"><span class="brand-dot" aria-hidden="true"></span>DOTA 2 MATCH DAY COACH</div>
           <div class="brand-title-row">
             <h1>Dota2 Coach</h1>
-            <span class="version-tag">本地运行</span>
+            <span class="version-tag" id="modeBadge">纯网页模式</span>
           </div>
-          <p>把对线节奏和赛后复盘，放在同一张工作台。</p>
+          <p>前 15 分钟拉野、抢莲花、抢经验符与陈魔晶节奏——支持 Win11 官方 GSI 自动对时与后台报点。</p>
         </div>
 
         <nav class="tool-nav" aria-label="工具切换">
           <button class="tool-nav-button is-active" type="button" data-view="reminder">
             <span class="nav-index">01</span>
             <span>
-              <strong>对线提醒</strong>
-              <small>掌握关键时间点</small>
+              <strong>语音教练</strong>
+              <small>陈 / 双辅助 / 中路节奏</small>
             </span>
           </button>
           <button class="tool-nav-button" type="button" data-view="replay">
             <span class="nav-index">02</span>
             <span>
               <strong>录像下载</strong>
-              <small>输入比赛 ID 获取录像</small>
+              <small>查询并本地解压 .dem</small>
             </span>
           </button>
         </nav>
       </header>
 
       <div class="tool-view reminder-view is-active" id="reminderView" data-view-panel="reminder">
+        <section class="gsi-strip" id="gsiStrip" aria-label="Dota 2 GSI 联动状态">
+          <div class="gsi-status-group">
+            <span class="gsi-dot" id="gsiDot" aria-hidden="true"></span>
+            <div>
+              <strong id="gsiStatusTitle">纯网页手动计时模式</strong>
+              <p id="gsiStatusDetail">在 Windows 11 双击 win11/2_启动语音教练.bat 即可全自动同步 Dota 2 时钟与暂停。</p>
+            </div>
+          </div>
+
+          <div class="gsi-telemetry" id="gsiTelemetry" hidden>
+            <span class="telemetry-pill" id="gsiHeroPill">英雄：--</span>
+            <span class="telemetry-pill" id="gsiGoldPill">金币：0</span>
+            <span class="telemetry-pill" id="gsiShardPill">魔晶：未买</span>
+            <span class="telemetry-pill is-warning" id="gsiPausePill" hidden>游戏已暂停</span>
+          </div>
+
+          <div class="gsi-actions">
+            <label class="switch compact-switch" id="pcAudioSwitchLabel" hidden>
+              <input id="pcAudioSwitch" type="checkbox" checked />
+              <span id="pcAudioSwitchText">电脑后台播报</span>
+            </label>
+            <button class="secondary-button compact-btn" id="testVoiceButton" type="button">试听语音</button>
+            <button class="ghost-button compact-btn" id="simulateChenButton" type="button" hidden>演练陈对局</button>
+          </div>
+        </section>
+
         <div class="reminder-layout">
           <section class="timer-panel" aria-labelledby="app-title">
-            <h2 id="app-title" class="sr-only">Dota2 Coach 对线提醒</h2>
+            <h2 id="app-title" class="sr-only">Dota2 Coach 语音教练</h2>
 
             <div class="home-stack">
-              <div class="clock-block primary-clock" aria-live="polite">
-                <span class="clock-label">本局时间</span>
-                <strong id="clock">00:00</strong>
-              </div>
-
-              <section class="home-control-panel route-panel" aria-label="路线预设">
-                <span class="section-label">路线</span>
-                <div class="preset-actions route-actions">
-                  <button class="secondary-button" id="midPresetButton" type="button">中路</button>
-                  <button class="secondary-button" id="sidePresetButton" type="button">边路</button>
+              <section class="home-control-panel route-panel" aria-label="路线与英雄预设">
+                <div class="route-head">
+                  <span class="section-label">打法模板</span>
+                  <span class="preset-subtitle" id="presetSubtitle">前15分钟宝宝囤野 + 莲花/经验符两段式 + 15分魔晶死节点</span>
+                </div>
+                <div class="preset-actions route-actions three-cols">
+                  <button class="secondary-button is-active" id="chenPresetButton" type="button" data-preset="chen">陈专属</button>
+                  <button class="secondary-button" id="supportPresetButton" type="button" data-preset="support">双辅助 (4/5)</button>
+                  <button class="secondary-button" id="midPresetButton" type="button" data-preset="mid">中路 (2)</button>
                 </div>
               </section>
 
-              <div class="controls primary-controls" aria-label="计时控制">
-                <button class="primary-button" id="startButton" type="button">开始本局</button>
-                <button class="secondary-button" id="pauseButton" type="button" disabled>暂停</button>
-                <button class="secondary-button" id="resetButton" type="button">重置</button>
-                <label class="switch alert-switch" id="enabledSwitchLabel">
-                  <input id="enabledSwitch" type="checkbox" checked />
-                  <span id="enabledSwitchText">声音提醒已开</span>
-                </label>
-                <button class="icon-button" id="soundButton" type="button" title="浏览器通知">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" class="button-icon">
-                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-                    <path d="M10 21h4" />
-                  </svg>
-                  <span class="sr-only">浏览器通知</span>
-                </button>
-              </div>
-
-              <div class="sync-panel primary-sync" aria-label="时间同步">
-                <div class="sync-head">
-                  <span>同步本局时间</span>
-                </div>
-                <div class="sync-pick-row">
-                  <div class="time-picker">
-                    <div class="phase-toggle" aria-label="同步时间阶段">
-                      <button class="phase-button is-active" id="syncBeforeButton" type="button">赛前</button>
-                      <button class="phase-button" id="syncAfterButton" type="button">赛后</button>
-                    </div>
-                    <label>
-                      <span>分钟</span>
-                      <input id="syncMinuteInput" type="number" inputmode="numeric" min="0" max="180" step="1" value="1" />
-                    </label>
-                    <label>
-                      <span>秒</span>
-                      <input id="syncSecondInput" type="number" inputmode="numeric" min="0" max="59" step="1" value="30" />
-                    </label>
+              <div class="hero-status-grid">
+                <div class="clock-block primary-clock" aria-live="polite">
+                  <div class="clock-top-row">
+                    <span class="clock-label">本局时间</span>
+                    <span class="run-pill" id="runStatePill">待开始</span>
                   </div>
-                  <button class="primary-button sync-action" id="syncTimeButton" type="button">立即同步</button>
+                  <strong id="clock">-01:30</strong>
                 </div>
-                <div class="quick-time-grid" aria-label="减少同步时间">
-                  <button class="chip-button" type="button" data-sync-step="-30">-30秒</button>
-                  <button class="chip-button" type="button" data-sync-step="-5">-5秒</button>
-                  <button class="chip-button" type="button" data-sync-step="-2">-2秒</button>
-                </div>
-                <div class="time-stepper sync-stepper" aria-label="微调同步时间">
-                  <button class="chip-button" type="button" data-sync-step="30">+30秒</button>
-                  <button class="chip-button" type="button" data-sync-step="5">+5秒</button>
-                  <button class="chip-button" type="button" data-sync-step="2">+2秒</button>
-                </div>
-              </div>
-            </div>
 
-            <div class="secondary-status">
-              <div class="next-block">
-                <span class="clock-label">下一提醒</span>
-                <strong id="nextTime">00:05</strong>
-                <p id="nextMessage">按 Ctrl + F1 编队</p>
+                <div class="next-block live-next-card" aria-live="polite">
+                  <div class="next-top-row">
+                    <span class="clock-label">下一节奏点</span>
+                    <span class="countdown-badge" id="nextCountdown">还有 -- 秒</span>
+                  </div>
+                  <div class="next-time-row">
+                    <strong id="nextTime">00:05</strong>
+                    <span class="category-badge" id="nextCategory">核心节奏</span>
+                  </div>
+                  <p id="nextMessage">按 Ctrl + F1 编队</p>
+                  <small class="next-tip" id="nextTip">顺手把宝宝编好队，对线压制更流畅</small>
+                </div>
               </div>
+
+              <section class="home-control-panel category-panel" aria-label="按类别一键开关">
+                <div class="category-head">
+                  <span class="section-label">分类开关（一键屏蔽或开启整条线）</span>
+                </div>
+                <div class="category-chip-grid" id="categoryToggles"></div>
+              </section>
 
               <div class="progress-wrap" aria-hidden="true">
                 <div class="progress-track">
@@ -130,108 +127,185 @@
                 </div>
                 <div class="progress-markers" id="progressMarkers"></div>
               </div>
-            </div>
 
-            <div class="lane-visual" aria-hidden="true">
-              <img src="assets/lane-map.svg" alt="" />
+              <section class="upcoming-panel" aria-label="接下来3个节奏点">
+                <div class="panel-mini-head">
+                  <span class="section-label">接下来预告</span>
+                  <span class="mini-hint">提前推线，不打无准备之仗</span>
+                </div>
+                <div class="upcoming-list" id="upcomingList"></div>
+              </section>
+
+              <section class="manual-controls-wrap" id="manualControlsWrap" aria-label="手动计时与同步">
+                <div class="controls primary-controls" aria-label="计时控制">
+                  <button class="primary-button" id="startButton" type="button">开始本局</button>
+                  <button class="secondary-button" id="pauseButton" type="button" disabled>暂停</button>
+                  <button class="secondary-button" id="resetButton" type="button">重置</button>
+                  <label class="switch alert-switch" id="enabledSwitchLabel">
+                    <input id="enabledSwitch" type="checkbox" checked />
+                    <span id="enabledSwitchText">网页语音已开</span>
+                  </label>
+                  <button class="icon-button" id="soundButton" type="button" title="浏览器通知">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" class="button-icon">
+                      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+                      <path d="M10 21h4" />
+                    </svg>
+                    <span class="sr-only">浏览器通知</span>
+                  </button>
+                </div>
+
+                <div class="sync-panel primary-sync" aria-label="时间同步">
+                  <div class="sync-head">
+                    <span>快速对齐本局时间（手动模式，按空格可暂停/继续）</span>
+                  </div>
+                  <div class="quick-anchor-grid" aria-label="一键时间锚点">
+                    <button class="chip-button is-anchor" type="button" data-sync-anchor="-90">-01:30 开局</button>
+                    <button class="chip-button is-anchor" type="button" data-sync-anchor="0">00:00 出兵</button>
+                    <button class="chip-button is-anchor" type="button" data-sync-anchor="60">01:00 刷野</button>
+                    <button class="chip-button is-anchor" type="button" data-sync-anchor="375">06:15 抢经验</button>
+                  </div>
+                  <div class="sync-pick-row">
+                    <div class="time-picker">
+                      <div class="phase-toggle" aria-label="同步时间阶段">
+                        <button class="phase-button is-active" id="syncBeforeButton" type="button">赛前</button>
+                        <button class="phase-button" id="syncAfterButton" type="button">赛后</button>
+                      </div>
+                      <label>
+                        <span>分钟</span>
+                        <input id="syncMinuteInput" type="number" inputmode="numeric" min="0" max="180" step="1" value="1" />
+                      </label>
+                      <label>
+                        <span>秒</span>
+                        <input id="syncSecondInput" type="number" inputmode="numeric" min="0" max="59" step="1" value="30" />
+                      </label>
+                    </div>
+                    <button class="primary-button sync-action" id="syncTimeButton" type="button">立即同步</button>
+                  </div>
+                  <div class="time-stepper sync-stepper four-cols" aria-label="微调同步时间">
+                    <button class="chip-button" type="button" data-sync-step="-10">-10秒</button>
+                    <button class="chip-button" type="button" data-sync-step="-2">-2秒</button>
+                    <button class="chip-button" type="button" data-sync-step="2">+2秒</button>
+                    <button class="chip-button" type="button" data-sync-step="10">+10秒</button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="recent-alerts-panel" id="recentAlertsPanel" aria-label="实时播报记录">
+                <div class="panel-mini-head">
+                  <span class="section-label">最近播报与 GSI 体检</span>
+                  <span class="mini-hint" id="alertCountHint">等待触发</span>
+                </div>
+                <div class="recent-alerts-list" id="recentAlertsList">
+                  <p class="empty-note compact-empty">进局后所有语音报点与陈专属体检（魔棒/魔晶/急救格/闲钱）都会显示在这里。</p>
+                </div>
+              </section>
             </div>
           </section>
 
-        <section class="settings-panel" aria-labelledby="settings-title">
-          <div class="settings-head">
-            <div>
-              <p class="eyebrow">Schedule</p>
-              <h2 id="settings-title">提醒设置</h2>
+          <section class="settings-panel" aria-labelledby="settings-title">
+            <div class="settings-head">
+              <div>
+                <p class="eyebrow">Schedule & Voices</p>
+                <h2 id="settings-title">时间表与自定义</h2>
+              </div>
+              <button class="ghost-button" id="resetDefaultsButton" type="button">恢复默认</button>
             </div>
-            <button class="ghost-button" id="resetDefaultsButton" type="button">恢复默认</button>
-          </div>
 
-          <form class="editor" id="reminderForm">
-            <div class="time-editor">
-              <span class="field-label">提醒时间</span>
-              <input id="timeInput" name="time" type="hidden" value="00:05" />
-              <div class="time-picker compact">
-                <div class="phase-toggle" aria-label="提醒时间阶段">
-                  <button class="phase-button" id="reminderBeforeButton" type="button">赛前</button>
-                  <button class="phase-button is-active" id="reminderAfterButton" type="button">赛后</button>
+            <details class="editor-drawer" id="editorDrawer">
+              <summary>新增或微调单条提醒（平时用上方分类开关即可）</summary>
+              <form class="editor" id="reminderForm">
+                <div class="time-editor">
+                  <span class="field-label">提醒时间</span>
+                  <input id="timeInput" name="time" type="hidden" value="00:05" />
+                  <div class="time-picker compact">
+                    <div class="phase-toggle" aria-label="提醒时间阶段">
+                      <button class="phase-button" id="reminderBeforeButton" type="button">赛前</button>
+                      <button class="phase-button is-active" id="reminderAfterButton" type="button">赛后</button>
+                    </div>
+                    <label>
+                      <span>分钟</span>
+                      <input id="reminderMinuteInput" type="number" inputmode="numeric" min="0" max="180" step="1" value="0" />
+                    </label>
+                    <label>
+                      <span>秒</span>
+                      <input id="reminderSecondInput" type="number" inputmode="numeric" min="0" max="59" step="1" value="5" />
+                    </label>
+                  </div>
+                  <div class="quick-time-grid compact" aria-label="常用提醒时间">
+                    <button class="chip-button" type="button" data-reminder-time="48">00:48</button>
+                    <button class="chip-button" type="button" data-reminder-time="103">01:43</button>
+                    <button class="chip-button" type="button" data-reminder-time="150">02:30</button>
+                    <button class="chip-button" type="button" data-reminder-time="380">06:20</button>
+                    <button class="chip-button" type="button" data-reminder-time="402">06:42</button>
+                    <button class="chip-button" type="button" data-reminder-time="800">13:20</button>
+                    <button class="chip-button" type="button" data-reminder-time="895">14:55</button>
+                  </div>
+                  <div class="time-stepper" aria-label="微调提醒时间">
+                    <button class="chip-button" type="button" data-reminder-step="-10">-10秒</button>
+                    <button class="chip-button" type="button" data-reminder-step="10">+10秒</button>
+                    <button class="chip-button" type="button" data-reminder-step="30">+30秒</button>
+                    <button class="chip-button" type="button" data-reminder-step="60">+1分</button>
+                  </div>
                 </div>
                 <label>
-                  <span>分钟</span>
-                  <input id="reminderMinuteInput" type="number" inputmode="numeric" min="0" max="180" step="1" value="0" />
+                  <span>内容</span>
+                  <input id="messageInput" name="message" maxlength="80" required />
                 </label>
                 <label>
-                  <span>秒</span>
-                  <input id="reminderSecondInput" type="number" inputmode="numeric" min="0" max="59" step="1" value="5" />
+                  <span>分类</span>
+                  <select id="categorySelect" name="category"></select>
                 </label>
-              </div>
-              <div class="quick-time-grid compact" aria-label="常用提醒时间">
-                <button class="chip-button" type="button" data-reminder-time="-10">-00:10</button>
-                <button class="chip-button" type="button" data-reminder-time="5">00:05</button>
-                <button class="chip-button" type="button" data-reminder-time="35">00:35</button>
-                <button class="chip-button" type="button" data-reminder-time="110">01:50</button>
-                <button class="chip-button" type="button" data-reminder-time="170">02:50</button>
-                <button class="chip-button" type="button" data-reminder-time="330">05:30</button>
-                <button class="chip-button" type="button" data-reminder-time="410">06:50</button>
-                <button class="chip-button" type="button" data-reminder-time="720">12:00</button>
-              </div>
-              <div class="time-stepper" aria-label="微调提醒时间">
-                <button class="chip-button" type="button" data-reminder-step="-10">-10秒</button>
-                <button class="chip-button" type="button" data-reminder-step="10">+10秒</button>
-                <button class="chip-button" type="button" data-reminder-step="30">+30秒</button>
-                <button class="chip-button" type="button" data-reminder-step="60">+1分</button>
-              </div>
-            </div>
-            <label>
-              <span>内容</span>
-              <input id="messageInput" name="message" maxlength="60" required />
-            </label>
-            <label>
-              <span>语音</span>
-              <select id="voiceSelect" name="voice"></select>
-            </label>
-            <label class="check-row">
-              <input id="reminderEnabledInput" name="enabled" type="checkbox" checked />
+                <label>
+                  <span>语音</span>
+                  <select id="voiceSelect" name="voice"></select>
+                </label>
+                <label class="check-row">
+                  <input id="reminderEnabledInput" name="enabled" type="checkbox" checked />
+                  <span>启用</span>
+                </label>
+                <button class="secondary-button" id="saveReminderButton" type="submit">新增</button>
+              </form>
+            </details>
+
+            <div class="list-head">
               <span>启用</span>
-            </label>
-            <button class="secondary-button" id="saveReminderButton" type="submit">新增</button>
-          </form>
-
-          <div class="list-head">
-            <span>启用</span>
-            <span>时间</span>
-            <span>提醒</span>
-            <span>语音</span>
-            <span></span>
-          </div>
-          <div class="reminder-list" id="reminderList"></div>
-
-          <section class="tool-panel" aria-labelledby="voice-title">
-            <div class="tool-head">
-              <div>
-                <p class="eyebrow">Voices</p>
-                <h3 id="voice-title">语音库</h3>
-              </div>
-              <button class="secondary-button" id="importVoicesButton" type="button">导入语音</button>
-              <input id="voiceFileInput" type="file" accept="audio/*" multiple hidden />
+              <span>时间</span>
+              <span>提醒与分类</span>
+              <span>语音</span>
+              <span></span>
             </div>
-            <div class="voice-list" id="voiceList"></div>
-          </section>
+            <div class="reminder-list" id="reminderList"></div>
 
-          <section class="tool-panel" aria-labelledby="config-title">
-            <div class="tool-head">
-              <div>
-                <p class="eyebrow">Config</p>
-                <h3 id="config-title">配置</h3>
-              </div>
-              <div class="tool-actions">
-                <button class="ghost-button" id="exportConfigButton" type="button">导出配置</button>
-                <button class="ghost-button" id="importConfigButton" type="button">导入配置</button>
-                <input id="configFileInput" type="file" accept="application/json,.json" hidden />
-              </div>
-            </div>
+            <details class="tool-panel drawer-panel">
+              <summary class="drawer-summary">语音库与配置备份</summary>
+              <section class="tool-subpanel" aria-labelledby="voice-title">
+                <div class="tool-head">
+                  <div>
+                    <p class="eyebrow">Voices</p>
+                    <h3 id="voice-title">语音库（未指定 WAV 时自动使用中文 TTS）</h3>
+                  </div>
+                  <button class="secondary-button" id="importVoicesButton" type="button">导入语音</button>
+                  <input id="voiceFileInput" type="file" accept="audio/*" multiple hidden />
+                </div>
+                <div class="voice-list" id="voiceList"></div>
+              </section>
+
+              <section class="tool-subpanel" aria-labelledby="config-title">
+                <div class="tool-head">
+                  <div>
+                    <p class="eyebrow">Config</p>
+                    <h3 id="config-title">配置备份</h3>
+                  </div>
+                  <div class="tool-actions">
+                    <button class="ghost-button" id="exportConfigButton" type="button">导出配置</button>
+                    <button class="ghost-button" id="importConfigButton" type="button">导入配置</button>
+                    <input id="configFileInput" type="file" accept="application/json,.json" hidden />
+                  </div>
+                </div>
+              </section>
+            </details>
           </section>
-        </section>
-      </div>
+        </div>
       </div>
 
       <section class="tool-view replay-view" id="replayView" data-view-panel="replay" aria-labelledby="replay-title">
@@ -266,7 +340,7 @@
                   type="text"
                   inputmode="numeric"
                   autocomplete="off"
-                  placeholder="例如 8123456789"
+                  placeholder="例如 9167620340"
                   required
                 />
               </label>
@@ -324,13 +398,45 @@
                 <code id="replayUrlText"></code>
               </div>
               <div class="replay-actions">
-                <a class="primary-button replay-download" id="replayDownloadButton" href="#" target="_blank" rel="noreferrer">下载录像</a>
-                <button class="secondary-button" id="copyReplayButton" type="button">复制地址</button>
+                <button class="primary-button" id="copyReplayButton" type="button">复制下载地址</button>
+                <a class="secondary-button replay-download" id="replayDownloadButton" href="#" target="_blank" rel="noreferrer">打开原始地址</a>
               </div>
-              <p class="field-hint replay-note">下载的是 <code>.dem.bz2</code> 压缩文件。解压后请把 <code>比赛ID_salt.dem</code> 重命名为 <code>比赛ID.dem</code>，再放入 Dota 2 的 replays 文件夹。</p>
+              <p class="field-hint replay-note replay-security-note">Valve 的旧录像服务器只提供 HTTP。若浏览器拦截“打开原始地址”，请复制地址后粘贴到新标签页下载。</p>
             </div>
           </section>
         </div>
+
+        <section class="replay-card replay-processor-card" aria-labelledby="replay-processor-title">
+          <div class="replay-card-head">
+            <div>
+              <p class="eyebrow">Local processor</p>
+              <h3 id="replay-processor-title">自动解压并改名</h3>
+            </div>
+            <span class="step-badge">STEP 03</span>
+          </div>
+
+          <div class="processor-layout">
+            <div class="processor-dropzone" id="replayDropzone">
+              <input id="replayFileInput" type="file" accept=".bz2,application/x-bzip2" hidden />
+              <span class="processor-file-icon" aria-hidden="true">BZ2</span>
+              <div>
+                <strong id="processorFileName">选择已下载的 .dem.bz2 文件</strong>
+                <p id="processorFileMeta">也可以把文件直接拖到这里；文件不会上传。</p>
+              </div>
+              <button class="secondary-button" id="selectReplayFileButton" type="button">选择文件</button>
+            </div>
+
+            <div class="processor-status" aria-live="polite">
+              <div>
+                <span class="result-label">OUTPUT</span>
+                <strong id="processorOutputName">比赛ID.dem</strong>
+              </div>
+              <p id="processorStatus">选择文件后，页面会在本机解压，并自动删掉文件名中的下划线及 replay salt。</p>
+              <div class="processor-progress" id="processorProgress" hidden aria-hidden="true"><span></span></div>
+              <button class="primary-button" id="processReplayButton" type="button" disabled>解压并下载 .dem</button>
+            </div>
+          </div>
+        </section>
 
         <section class="replay-guide" aria-labelledby="replay-guide-title">
           <div class="replay-guide-intro">
@@ -348,20 +454,20 @@
           </div>
           <div class="guide-step">
             <span>03</span>
-            <div><strong>下载并观看</strong><p>解压文件后，在 Dota 2 内播放录像。</p></div>
+            <div><strong>自动解压改名</strong><p>把压缩包拖入上方，生成可直接使用的 比赛ID.dem。</p></div>
           </div>
         </section>
       </section>
 
       <footer class="app-footer">
-        <span>提醒设置和导入语音只保存在当前浏览器</span>
-        <span>录像查询使用公开比赛数据，文件来自 Valve 录像服务器</span>
+        <span>Windows 11 推荐运行 win11/2_启动语音教练.bat 实现官方 GSI 自动对时与后台报点</span>
+        <span>网页独立模式同样可用，配置仅保存在本机浏览器</span>
       </footer>
     </main>
 
     <div class="toast" id="toast" role="status" aria-live="assertive" hidden>
       <div>
-        <span class="toast-kicker">提醒</span>
+        <span class="toast-kicker" id="toastKicker">提醒</span>
         <strong id="toastMessage"></strong>
       </div>
       <button class="icon-button small" id="dismissToastButton" type="button" title="关闭">
@@ -370,6 +476,6 @@
       </button>
     </div>
 
-    <script src="app.js?v=17" defer></script>
+    <script src="app.js?v=20" defer></script>
   </body>
 </html>

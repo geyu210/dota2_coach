@@ -28,7 +28,7 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir -p _site/assets
-          cp index.html app.js styles.css sw.js .nojekyll _site/
+          cp index.html app.js coach-rules.json timer-worker.js replay-worker.js styles.css sw.js .nojekyll _site/
           cp -R assets/. _site/assets/
 
       - name: Configure Pages

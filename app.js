@@ -1,23 +1,20 @@
-const CONFIG_VERSION = 10;
+const CONFIG_VERSION = 11;
 const MATCH_START_SECONDS = -90;
 const INITIAL_REMINDER_SECONDS = 5;
-const MAX_REMINDER_LATE_SECONDS = 8;
-const STORAGE_KEY = "dota2-coach-state-v10";
+const MAX_REMINDER_LATE_SECONDS = 18;
+const STORAGE_KEY = "dota2-coach-state-v11";
 const LEGACY_STORAGE_KEYS = [
+  "dota2-coach-state-v10",
   "dota2-coach-state-v9",
   "dota2-coach-state-v8",
   "dota2-coach-state-v7",
   "dota2-coach-state-v6",
-  "dota2-coach-state-v5",
-  "dota2-coach-state-v4",
-  "dota2-coach-state-v3",
-  "dota2-coach-state-v2",
-  "dota2-coach-state-v1",
 ];
 const DB_NAME = "dota2-coach-db";
 const DB_VERSION = 1;
 const VOICE_STORE = "voices";
 const OPENDOTA_MATCH_API = "https://api.opendota.com/api/matches/";
+const LOCAL_COACH_ORIGIN = "http://127.0.0.1:41234";
 
 const BUNDLED_VOICES = [
   {
@@ -106,63 +103,102 @@ const BUNDLED_VOICES = [
   },
 ];
 
-const DEFAULT_VOICE_BY_MESSAGE = new Map([
-  ["按 Ctrl + F1 编队", "builtin-control-group"],
-  ["中路神符快要刷新", "builtin-rune-soon"],
-  ["中路神符已经刷新", "builtin-rune-spawned"],
-  ["中路六分钟神符马上刷新", "builtin-rune-six-soon"],
-  ["准备买中路眼", "builtin-mid-ward"],
-  ["中路眼快到时间了", "builtin-rune-six-soon"],
-  ["准备拉野", "builtin-pull-camp"],
-  ["莲花马上刷新", "builtin-lotus"],
-  ["莲花已经刷新", "builtin-lotus-spawned"],
-  ["莲花和经验符马上刷新", "builtin-lotus"],
-  ["经验符马上刷新", "builtin-wisdom-soon"],
-  ["经验符已经刷新", "builtin-wisdom-spawned"],
-  ["赏金符快刷新", "builtin-bounty-soon"],
-]);
-
-const REMINDER_PRESETS = {
-  mid: {
-    name: "中路",
-    reminders: [
-      reminderSpec(5, "按 Ctrl + F1 编队", "builtin-control-group"),
-      reminderSpec(110, "中路神符快要刷新", "builtin-rune-soon"),
-      reminderSpec(120, "中路神符已经刷新", "builtin-rune-spawned"),
-      reminderSpec(230, "中路神符快要刷新", "builtin-rune-soon"),
-      reminderSpec(240, "中路神符已经刷新", "builtin-rune-spawned"),
-      reminderSpec(330, "准备买中路眼", "builtin-mid-ward"),
-      reminderSpec(350, "中路六分钟神符马上刷新", "builtin-rune-six-soon"),
-      reminderSpec(360, "中路神符已经刷新", "builtin-rune-spawned"),
-      reminderSpec(470, "中路神符快要刷新", "builtin-rune-soon"),
-      reminderSpec(480, "中路神符已经刷新", "builtin-rune-spawned"),
-      reminderSpec(590, "中路神符快要刷新", "builtin-rune-soon"),
-      reminderSpec(600, "中路神符已经刷新", "builtin-rune-spawned"),
-      reminderSpec(720, "检查是否需要补眼"),
-    ],
-  },
-  side: {
-    name: "边路",
-    reminders: [
-      reminderSpec(5, "按 Ctrl + F1 编队", "builtin-control-group"),
-      ...makePullCampReminders(35, 575),
-      ...makeLotusReminders([170, 350, 530, 710, 890, 1070, 1430, 1610]),
-      reminderSpec(410, "经验符马上刷新", "builtin-wisdom-soon"),
-      reminderSpec(420, "经验符已经刷新", "builtin-wisdom-spawned"),
-      reminderSpec(830, "经验符马上刷新", "builtin-wisdom-soon"),
-      reminderSpec(840, "经验符已经刷新", "builtin-wisdom-spawned"),
-      reminderSpec(1250, "莲花和经验符马上刷新", "builtin-lotus"),
-      reminderSpec(1260, "经验符已经刷新", "builtin-wisdom-spawned"),
-      reminderSpec(1670, "经验符马上刷新", "builtin-wisdom-soon"),
-      reminderSpec(1680, "经验符已经刷新", "builtin-wisdom-spawned"),
-    ],
+// Fallback rules used when opened directly via file:// (overridden by coach-rules.json over HTTP)
+const FALLBACK_RULES = {
+  version: 11,
+  defaultPreset: "chen",
+  categories: [
+    { id: "lane_pull", name: "控线拉野", description: "对线期小野拉线窗口", defaultEnabled: true },
+    { id: "stack", name: "囤双野", description: "53秒拉双野，避让莲花与经验符", defaultEnabled: true },
+    { id: "lotus", name: "抢莲花", description: "提前30秒推线 + 提前10秒占池", defaultEnabled: true },
+    { id: "wisdom", name: "抢经验符", description: "提前40秒推线 + 提前18秒动身", defaultEnabled: true },
+    { id: "rune", name: "赏金 / 河道符", description: "4/8/12赏金与中路神符", defaultEnabled: true },
+    { id: "coach_core", name: "陈 / 节奏与GSI体检", description: "编队、魔晶死节点、防脱节与GSI体检", defaultEnabled: true },
+  ],
+  presets: {
+    chen: {
+      name: "陈专属",
+      subtitle: "前15分钟宝宝囤野 + 莲花/经验符两段式 + 15分魔晶死节点",
+      reminders: [
+        { seconds: 5, category: "coach_core", message: "按 Ctrl + F1 编队", speakText: "按 Control 加 F1 编队", tip: "顺手把宝宝编好队", voiceId: "builtin-control-group" },
+        { seconds: 48, category: "lane_pull", message: "野怪马上刷新，招第一只怪并检查封野眼", speakText: "野怪马上首次刷新，准备招第一只怪并检查封野眼", tip: "01:00 刷野", voiceId: "" },
+        { seconds: 70, category: "lane_pull", message: "小野拉线窗口（01:15），看兵线决定拉不拉", speakText: "小野拉线时间快到了，兵线太前就顺手拉一波", tip: "01:15 拉小野控线", voiceId: "" },
+        { seconds: 103, category: "stack", message: "宝宝走位囤双野（01:53 拉出）", speakText: "切宝宝走位，准备五十三秒拉双野", tip: "本体压线，宝宝远程囤野", voiceId: "" },
+        { seconds: 150, category: "lotus", message: "提前推线！30秒后抢第一朵莲花", speakText: "提前推兵线，三十秒后抢第一朵莲花", tip: "把 02:30 兵线推进塔", voiceId: "" },
+        { seconds: 170, category: "lotus", message: "莲花马上刷新，立刻占池", speakText: "莲花马上刷新，立刻占池", tip: "占池吃第一朵莲花", voiceId: "builtin-lotus" },
+        { seconds: 223, category: "rune", message: "4分钟赏金符 + 宝宝顺手囤双野", speakText: "赏金符快刷新，顺手用宝宝拉双野", tip: "04:00 赏金与囤野同步", voiceId: "builtin-bounty-soon" },
+        { seconds: 283, category: "stack", message: "宝宝囤双野，准备 5 分钟攻城车磨塔", speakText: "宝宝准备拉双野，同时注意五分钟攻城车推进", tip: "05:00 攻城车配合宝宝磨塔", voiceId: "" },
+        { seconds: 330, category: "lotus", message: "提前推线！30秒后 6 分钟莲花 + 中路首波功能符", speakText: "提前推线，三十秒后六分钟莲花和中路功能符", tip: "看状态帮中路控 6 分钟符", voiceId: "" },
+        { seconds: 350, category: "lotus", message: "莲花马上刷新（同时中路 6 分钟神符）", speakText: "莲花和中路六分钟神符马上刷新", tip: "先占莲花池或帮中路控符", voiceId: "" },
+        { seconds: 380, category: "wisdom", message: "40秒后 7 分钟经验符！立刻推线留状态", speakText: "四十秒后七分钟经验符，立刻推线留状态，别去拉野", tip: "战略优先级最高", voiceId: "" },
+        { seconds: 402, category: "wisdom", message: "经验符马上刷新！立刻动身占点", speakText: "经验符马上刷新，请注意！立刻动身占点", tip: "留足 3 秒站圈时间", voiceId: "builtin-wisdom-soon" },
+        { seconds: 463, category: "rune", message: "8分钟赏金符 + 宝宝顺手囤一波大野", speakText: "赏金符快刷新，宝宝顺手囤一波大野", tip: "08:00 赏金符", voiceId: "builtin-bounty-soon" },
+        { seconds: 510, category: "lotus", message: "提前推线！30秒后抢 9 分钟莲花", speakText: "提前推线，三十秒后抢九分钟莲花", tip: "抢线权占莲花池", voiceId: "" },
+        { seconds: 530, category: "lotus", message: "莲花马上刷新", speakText: "莲花马上刷新", tip: "吃掉 09:00 莲花", voiceId: "builtin-lotus" },
+        { seconds: 583, category: "stack", message: "宝宝囤双野，10分钟攻城车准备拔外塔", speakText: "宝宝准备拉双野，十分钟攻城车到了，准备抱团拔一塔", tip: "拔完一塔喊队友抱团推中", voiceId: "" },
+        { seconds: 643, category: "stack", message: "用宝宝帮大哥囤一波远古或大野", speakText: "顺手用宝宝帮大哥囤一波远古或大野", tip: "帮大哥提速发育", voiceId: "" },
+        { seconds: 690, category: "lotus", message: "30秒后 12 分钟莲花与赏金符，顺便补假眼", speakText: "三十秒后十二分钟莲花和赏金符，顺便检查假眼库存", tip: "保持进攻视野不断档", voiceId: "" },
+        { seconds: 710, category: "lotus", message: "莲花和赏金符马上刷新", speakText: "莲花马上刷新", tip: "收 12:00 莲花和赏金符", voiceId: "builtin-lotus" },
+        { seconds: 735, category: "coach_core", message: "进入中期节奏：跟紧核心抱团推塔，别单人深插眼", speakText: "进入十二分钟中期节奏，跟紧核心抱团推塔，别单人深入野区送节奏", tip: "避免 12-17 分钟游走脱节", voiceId: "" },
+        { seconds: 763, category: "stack", message: "宝宝顺手囤一波远古野", speakText: "宝宝顺手囤一波远古野", tip: "15分钟魔晶后直接收远古", voiceId: "" },
+        { seconds: 800, category: "wisdom", message: "40秒后 14 分钟经验符！同时留 1400 块买魔晶", speakText: "四十秒后十四分钟经验符，立刻提前走位，同时留好一千四买十五分钟魔晶", tip: "提前动身且留够魔晶钱", voiceId: "" },
+        { seconds: 822, category: "wisdom", message: "14分钟经验符马上刷新，立刻抢点", speakText: "经验符马上刷新，请注意！立刻抢点", tip: "抢点拉开经验差", voiceId: "builtin-wisdom-soon" },
+        { seconds: 870, category: "coach_core", message: "30秒后 15 分钟大节点：魔晶 + 魔方 + 大莲花", speakText: "三十秒后十五分钟大节点，准备准时买魔晶招远古，同时大莲花和魔方刷新", tip: "7.42 版本魔方 15:00 刷新", voiceId: "" },
+        { seconds: 895, category: "coach_core", message: "15分钟到！立刻买魔晶招远古黑龙或花岗岩傀儡", speakText: "十五分钟到了，立刻买魔晶招远古怪", tip: "陈中期攻城质变点", voiceId: "" },
+        { seconds: 1225, category: "wisdom", message: "35秒后 21 分钟经验符 + 莲花双刷新", speakText: "三十五秒后二十一分钟经验符和莲花双刷新，提前靠拢", tip: "提前占视野", voiceId: "" },
+        { seconds: 1242, category: "wisdom", message: "21分钟经验符与莲花马上刷新", speakText: "二十一分钟经验符和莲花马上刷新，请注意", tip: "优先控经验符", voiceId: "" },
+      ],
+    },
+    support: {
+      name: "双辅助 (4/5)",
+      subtitle: "通用边路辅助：前15分钟控线拉野 + 囤双野 + 两段式莲花与经验符",
+      reminders: [
+        { seconds: 5, category: "coach_core", message: "按 Ctrl + F1 编队", speakText: "按 Control 加 F1 编队", tip: "检查出门眼位", voiceId: "builtin-control-group" },
+        { seconds: 48, category: "lane_pull", message: "野怪马上刷新，检查封野眼与反眼", speakText: "野怪马上首次刷新，检查封野眼", tip: "01:00 刷野", voiceId: "" },
+        { seconds: 70, category: "lane_pull", message: "01:15 小野拉线窗口（看兵线位置）", speakText: "小野拉线窗口快到了", tip: "控线拉小野", voiceId: "" },
+        { seconds: 103, category: "stack", message: "准备拉双野（01:53 拉出）", speakText: "准备五十三秒拉双野", tip: "53–55秒拉出刷新框", voiceId: "builtin-pull-camp" },
+        { seconds: 150, category: "lotus", message: "提前推线！30秒后抢第一朵莲花", speakText: "提前推线，三十秒后抢第一朵莲花", tip: "把 02:30 兵线推进塔", voiceId: "" },
+        { seconds: 170, category: "lotus", message: "莲花马上刷新，立刻占池", speakText: "莲花马上刷新", tip: "占池吃花", voiceId: "builtin-lotus" },
+        { seconds: 223, category: "rune", message: "4分钟赏金符 + 顺手拉双野", speakText: "赏金符快刷新，顺手拉一波双野", tip: "赏金与囤野同步", voiceId: "builtin-bounty-soon" },
+        { seconds: 325, category: "lotus", message: "提前推线！35秒后 6 分钟莲花 + 中路首波功能符", speakText: "提前推线，准备六分钟莲花和中路首个功能符", tip: "看机会游中控符", voiceId: "" },
+        { seconds: 350, category: "lotus", message: "莲花与 6 分钟中路神符马上刷新", speakText: "莲花和中路六分钟神符马上刷新", tip: "抢莲花或控中符", voiceId: "" },
+        { seconds: 380, category: "wisdom", message: "40秒后 7 分钟经验符！立刻推线留状态", speakText: "四十秒后七分钟经验符，立刻推线留状态", tip: "放弃拉野全力抢经验", voiceId: "" },
+        { seconds: 402, category: "wisdom", message: "经验符马上刷新！立刻动身占点", speakText: "经验符马上刷新，请注意", tip: "提前占位读条 3 秒", voiceId: "builtin-wisdom-soon" },
+        { seconds: 510, category: "lotus", message: "提前推线！30秒后抢 9 分钟莲花", speakText: "提前推线，三十秒后抢九分钟莲花", tip: "抢线权", voiceId: "" },
+        { seconds: 530, category: "lotus", message: "莲花马上刷新", speakText: "莲花马上刷新", tip: "吃 09:00 莲花", voiceId: "builtin-lotus" },
+        { seconds: 583, category: "stack", message: "帮大哥囤野，注意 10 分钟攻城车", speakText: "准备拉野帮大哥囤双野", tip: "53秒囤野", voiceId: "builtin-pull-camp" },
+        { seconds: 690, category: "lotus", message: "30秒后 12 分钟莲花 + 赏金符，顺便补假眼", speakText: "三十秒后十二分钟莲花和赏金符，检查假眼", tip: "补进攻视野", voiceId: "" },
+        { seconds: 710, category: "lotus", message: "莲花与赏金符马上刷新", speakText: "莲花马上刷新", tip: "收花与赏金", voiceId: "builtin-lotus" },
+        { seconds: 800, category: "wisdom", message: "40秒后 14 分钟经验符！提前集合抢点", speakText: "四十秒后十四分钟经验符，提前动身占点", tip: "提前 40 秒走过去", voiceId: "" },
+        { seconds: 822, category: "wisdom", message: "14分钟经验符马上刷新，立刻抢点", speakText: "经验符马上刷新，请注意", tip: "站圈抢经验", voiceId: "builtin-wisdom-soon" },
+        { seconds: 870, category: "coach_core", message: "30秒后 15 分钟节点：大莲花 + 魔晶 + 魔方刷新", speakText: "三十秒后十五分钟节点，大莲花、魔晶和魔方刷新", tip: "7.42 魔方 15:00 刷新", voiceId: "" },
+      ],
+    },
+    mid: {
+      name: "中路 (2)",
+      subtitle: "中路前15分钟：提前推线抢圣水/功能符 + 顺手囤野 + 关键视野",
+      reminders: [
+        { seconds: 5, category: "coach_core", message: "按 Ctrl + F1 编队", speakText: "按 Control 加 F1 编队", tip: "卡好第一波兵线", voiceId: "builtin-control-group" },
+        { seconds: 100, category: "rune", message: "20秒后 2 分钟圣水符，提前推兵线", speakText: "二十秒后两分钟圣水符，提前推兵线", tip: "把兵线推进塔下河道", voiceId: "" },
+        { seconds: 112, category: "rune", message: "中路圣水符快要刷新", speakText: "中路神符快要刷新", tip: "抢圣水符顺手拉近点野", voiceId: "builtin-rune-soon" },
+        { seconds: 220, category: "rune", message: "20秒后 4 分钟圣水符，推线准备控符", speakText: "二十秒后四分钟圣水符，推线准备控符", tip: "03:53 顺路拉野", voiceId: "" },
+        { seconds: 232, category: "rune", message: "中路 4 分钟圣水符快要刷新", speakText: "中路神符快要刷新", tip: "吃符补瓶子准备到 6", voiceId: "builtin-rune-soon" },
+        { seconds: 325, category: "coach_core", message: "准备买中路假眼，准备争 6 分钟首个功能符", speakText: "中路买假眼", tip: "运假眼抢视野", voiceId: "builtin-mid-ward" },
+        { seconds: 340, category: "rune", message: "20秒后 6 分钟首个功能符！把兵线推进去", speakText: "二十秒后六分钟首个功能符，立刻推线占位", tip: "控到好符直接带节奏", voiceId: "" },
+        { seconds: 351, category: "rune", message: "中路六分钟神符马上刷新", speakText: "中路六分钟神符马上刷新", tip: "第一时间吃符", voiceId: "builtin-rune-six-soon" },
+        { seconds: 462, category: "rune", message: "18秒后 8 分钟功能符，提前推线", speakText: "中路神符快要刷新", tip: "控 8 分钟符", voiceId: "builtin-rune-soon" },
+        { seconds: 582, category: "rune", message: "18秒后 10 分钟功能符 + 攻城车", speakText: "中路神符快要刷新", tip: "控符保中塔", voiceId: "builtin-rune-soon" },
+        { seconds: 705, category: "rune", message: "12分钟功能符快要刷新", speakText: "中路神符快要刷新", tip: "带队推塔", voiceId: "builtin-rune-soon" },
+        { seconds: 805, category: "wisdom", message: "35秒后 14 分钟经验符，准备带队抢点", speakText: "三十五秒后十四分钟经验符，配合辅助抢点", tip: "中单带队打经验团", voiceId: "" },
+      ],
+    },
   },
 };
 
-const DEFAULT_REMINDERS = REMINDER_PRESETS.mid.reminders;
-
 const state = {
+  rules: FALLBACK_RULES,
   reminders: [],
+  categories: {},
   voices: [],
   running: false,
   paused: false,
@@ -171,38 +207,93 @@ const state = {
   startedAt: 0,
   firedIds: new Set(),
   editingId: null,
-  audioContext: null,
-  activeAudio: null,
-  audioCache: new Map(),
-  audioPlayToken: 0,
-  wakeLock: null,
-  wakeLockWanted: false,
+  activePreset: "chen",
   syncTimeSign: -1,
   reminderTimeSign: 1,
-  activePreset: "",
+  syncDirty: false,
+  audioContext: null,
+  audioBufferCache: new Map(),
+  audioQueue: [],
+  audioPlaying: false,
+  activeSourceNode: null,
+  activeHtmlAudio: null,
+  wakeLock: null,
+  wakeLockWanted: false,
+  toastTimerId: null,
+  timerWorker: null,
+  fallbackIntervalId: null,
+  activeView: "reminder",
+  recentAlerts: [],
+  // Local Win11 GSI bridge state
+  coachApiBase: "",
+  coachBackendOnline: false,
+  gsiState: null,
+  lastGsiAlertSeq: 0,
+  gsiPollTimerId: null,
+  // Render diff keys (prevents DOM thrashing!)
   reminderRenderKey: "",
   voiceRenderKey: "",
-  activeView: "reminder",
+  voiceSelectRenderKey: "",
+  categoryRenderKey: "",
+  progressMarkerKey: "",
+  upcomingRenderKey: "",
+  alertsRenderKey: "",
+  // Replay state
   replayUrl: "",
   replayMatchId: "",
+  selectedReplayFile: null,
+  replayProcessorWorker: null,
 };
 
 const elements = {
   toolNavButtons: document.querySelectorAll("[data-view]"),
   toolViewPanels: document.querySelectorAll("[data-view-panel]"),
+  modeBadge: document.querySelector("#modeBadge"),
+  gsiStrip: document.querySelector("#gsiStrip"),
+  gsiDot: document.querySelector("#gsiDot"),
+  gsiStatusTitle: document.querySelector("#gsiStatusTitle"),
+  gsiStatusDetail: document.querySelector("#gsiStatusDetail"),
+  gsiTelemetry: document.querySelector("#gsiTelemetry"),
+  gsiHeroPill: document.querySelector("#gsiHeroPill"),
+  gsiGoldPill: document.querySelector("#gsiGoldPill"),
+  gsiShardPill: document.querySelector("#gsiShardPill"),
+  gsiPausePill: document.querySelector("#gsiPausePill"),
+  pcAudioSwitchLabel: document.querySelector("#pcAudioSwitchLabel"),
+  pcAudioSwitch: document.querySelector("#pcAudioSwitch"),
+  pcAudioSwitchText: document.querySelector("#pcAudioSwitchText"),
+  testVoiceButton: document.querySelector("#testVoiceButton"),
+  simulateChenButton: document.querySelector("#simulateChenButton"),
+  presetSubtitle: document.querySelector("#presetSubtitle"),
+  presetButtons: document.querySelectorAll("[data-preset]"),
   clock: document.querySelector("#clock"),
+  runStatePill: document.querySelector("#runStatePill"),
+  nextCountdown: document.querySelector("#nextCountdown"),
   nextTime: document.querySelector("#nextTime"),
+  nextCategory: document.querySelector("#nextCategory"),
   nextMessage: document.querySelector("#nextMessage"),
+  nextTip: document.querySelector("#nextTip"),
+  categoryToggles: document.querySelector("#categoryToggles"),
+  progressFill: document.querySelector("#progressFill"),
+  progressMarkers: document.querySelector("#progressMarkers"),
+  upcomingList: document.querySelector("#upcomingList"),
+  manualControlsWrap: document.querySelector("#manualControlsWrap"),
   startButton: document.querySelector("#startButton"),
   pauseButton: document.querySelector("#pauseButton"),
   resetButton: document.querySelector("#resetButton"),
   enabledSwitch: document.querySelector("#enabledSwitch"),
+  enabledSwitchLabel: document.querySelector("#enabledSwitchLabel"),
+  enabledSwitchText: document.querySelector("#enabledSwitchText"),
+  soundButton: document.querySelector("#soundButton"),
+  syncAnchorButtons: document.querySelectorAll("[data-sync-anchor]"),
   syncBeforeButton: document.querySelector("#syncBeforeButton"),
   syncAfterButton: document.querySelector("#syncAfterButton"),
   syncMinuteInput: document.querySelector("#syncMinuteInput"),
   syncSecondInput: document.querySelector("#syncSecondInput"),
   syncTimeButton: document.querySelector("#syncTimeButton"),
   syncStepButtons: document.querySelectorAll("[data-sync-step]"),
+  recentAlertsList: document.querySelector("#recentAlertsList"),
+  alertCountHint: document.querySelector("#alertCountHint"),
+  editorDrawer: document.querySelector("#editorDrawer"),
   reminderList: document.querySelector("#reminderList"),
   reminderForm: document.querySelector("#reminderForm"),
   timeInput: document.querySelector("#timeInput"),
@@ -213,20 +304,15 @@ const elements = {
   reminderQuickButtons: document.querySelectorAll("[data-reminder-time]"),
   reminderStepButtons: document.querySelectorAll("[data-reminder-step]"),
   messageInput: document.querySelector("#messageInput"),
+  categorySelect: document.querySelector("#categorySelect"),
   voiceSelect: document.querySelector("#voiceSelect"),
   reminderEnabledInput: document.querySelector("#reminderEnabledInput"),
   saveReminderButton: document.querySelector("#saveReminderButton"),
   resetDefaultsButton: document.querySelector("#resetDefaultsButton"),
-  midPresetButton: document.querySelector("#midPresetButton"),
-  sidePresetButton: document.querySelector("#sidePresetButton"),
-  enabledSwitchLabel: document.querySelector("#enabledSwitchLabel"),
-  enabledSwitchText: document.querySelector("#enabledSwitchText"),
   toast: document.querySelector("#toast"),
+  toastKicker: document.querySelector("#toastKicker"),
   toastMessage: document.querySelector("#toastMessage"),
   dismissToastButton: document.querySelector("#dismissToastButton"),
-  soundButton: document.querySelector("#soundButton"),
-  progressFill: document.querySelector("#progressFill"),
-  progressMarkers: document.querySelector("#progressMarkers"),
   importVoicesButton: document.querySelector("#importVoicesButton"),
   voiceFileInput: document.querySelector("#voiceFileInput"),
   voiceList: document.querySelector("#voiceList"),
@@ -253,202 +339,90 @@ const elements = {
   replayUrlText: document.querySelector("#replayUrlText"),
   replayDownloadButton: document.querySelector("#replayDownloadButton"),
   copyReplayButton: document.querySelector("#copyReplayButton"),
+  replayDropzone: document.querySelector("#replayDropzone"),
+  replayFileInput: document.querySelector("#replayFileInput"),
+  selectReplayFileButton: document.querySelector("#selectReplayFileButton"),
+  processorFileName: document.querySelector("#processorFileName"),
+  processorFileMeta: document.querySelector("#processorFileMeta"),
+  processorOutputName: document.querySelector("#processorOutputName"),
+  processorStatus: document.querySelector("#processorStatus"),
+  processorProgress: document.querySelector("#processorProgress"),
+  processReplayButton: document.querySelector("#processReplayButton"),
 };
 
 function makeId() {
   if (globalThis.crypto?.randomUUID) {
     return globalThis.crypto.randomUUID();
   }
-
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function reminderSpec(seconds, message, voiceId = "") {
-  return {
-    seconds,
-    message,
-    enabled: true,
-    voiceId,
-  };
-}
-
-function makePullCampReminders(startSeconds, endSeconds) {
-  const reminders = [];
-  for (let seconds = startSeconds; seconds <= endSeconds; seconds += 60) {
-    reminders.push(reminderSpec(seconds, "准备拉野", "builtin-pull-camp"));
+function defaultCategoriesMap() {
+  const map = {};
+  for (const cat of state.rules.categories || []) {
+    map[cat.id] = cat.defaultEnabled !== false;
   }
-  return reminders;
+  return map;
 }
 
-function makeLotusReminders(secondsList) {
-  return secondsList.map((seconds) => reminderSpec(seconds, "莲花马上刷新", "builtin-lotus"));
-}
-
-function cloneDefaultReminders() {
-  return DEFAULT_REMINDERS.map((reminder) => ({
-    ...reminder,
-    id: makeId(),
-  }));
-}
-
-function clonePresetReminders(presetName) {
-  const preset = REMINDER_PRESETS[presetName] || REMINDER_PRESETS.mid;
-  return preset.reminders.map((reminder) => ({
-    ...reminder,
-    id: makeId(),
-  }));
-}
-
-function migrateLegacyReminders(reminders, options = {}) {
-  if (!options.shouldMigrateLegacyDefaults) {
-    return reminders;
-  }
-
-  if (isLegacySidePreset(reminders)) {
-    return clonePresetReminders("side");
-  }
-
-  return reminders.map((reminder) => {
-    if (isLegacyPullCampReminder(reminder)) {
-      return {
-        ...reminder,
-        seconds: reminder.seconds - 18,
-      };
-    }
-
-    return reminder;
-  });
-}
-
-function isLegacyPullCampReminder(reminder) {
+function categoryMeta(categoryId) {
   return (
-    reminder.message === "准备拉野" &&
-    reminder.seconds >= 53 &&
-    reminder.seconds <= 593 &&
-    reminder.seconds % 60 === 53
+    (state.rules.categories || []).find((cat) => cat.id === categoryId) || {
+      id: categoryId || "coach_core",
+      name: "节奏提醒",
+      description: "",
+    }
   );
 }
 
-function isLegacySidePreset(reminders) {
-  const legacySideReminders = [
-    reminderSpec(5, "按 Ctrl + F1 编队"),
-    ...makePullCampReminders(53, 593),
-    ...makeLotusReminders([170, 350, 530, 710, 890, 1070, 1430, 1610]),
-    reminderSpec(410, "经验符马上刷新"),
-    reminderSpec(830, "经验符马上刷新"),
-    reminderSpec(1250, "莲花和经验符马上刷新"),
-    reminderSpec(1670, "经验符马上刷新"),
-  ];
-
-  return hasSameReminderSchedule(reminders, legacySideReminders);
-}
-
-function hasSameReminderSchedule(reminders, expectedReminders) {
-  if (reminders.length !== expectedReminders.length) {
-    return false;
+function isCategoryEnabled(categoryId) {
+  if (!categoryId) {
+    return true;
   }
-
-  const actual = reminders.map(reminderSignature).sort();
-  const expected = expectedReminders.map(reminderSignature).sort();
-  return actual.every((signature, index) => signature === expected[index]);
+  return state.categories[categoryId] !== false;
 }
 
-function reminderSignature(reminder) {
-  return `${reminder.seconds}|${reminder.message}`;
+function clonePresetReminders(presetName) {
+  const presets = state.rules.presets || FALLBACK_RULES.presets;
+  const preset = presets[presetName] || presets[state.rules.defaultPreset] || presets.chen;
+  return (preset.reminders || []).map((item) => ({
+    id: makeId(),
+    seconds: Number(item.seconds),
+    category: String(item.category || "coach_core"),
+    message: String(item.message || ""),
+    speakText: String(item.speakText || item.message || ""),
+    tip: String(item.tip || ""),
+    enabled: item.enabled !== false,
+    voiceId: String(item.voiceId || ""),
+  }));
 }
 
-function detectPresetName(reminders) {
-  return Object.keys(REMINDER_PRESETS).find((presetName) =>
-    hasSameReminderSchedule(reminders, REMINDER_PRESETS[presetName].reminders),
-  ) || "";
-}
-
-function loadState() {
-  const fallback = {
-    reminders: cloneDefaultReminders(),
-    alertsEnabled: true,
-  };
-
-  try {
-    let shouldAutoAssignVoices = false;
-    let raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      raw = LEGACY_STORAGE_KEYS.map((key) => localStorage.getItem(key)).find(Boolean) || "null";
-      shouldAutoAssignVoices = true;
-    }
-
-    const saved = JSON.parse(raw);
-    if (!saved || !Array.isArray(saved.reminders)) {
-      return fallback;
-    }
-
-    const reminders = migrateLegacyReminders(
-      sanitizeReminders(saved.reminders, { shouldAutoAssignVoices }),
-      { shouldMigrateLegacyDefaults: shouldAutoAssignVoices },
-    );
-
-    return {
-      reminders: reminders.length ? reminders : fallback.reminders,
-      alertsEnabled: shouldAutoAssignVoices ? true : saved.alertsEnabled !== false,
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-function saveState() {
-  try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        version: CONFIG_VERSION,
-        reminders: state.reminders,
-        alertsEnabled: state.alertsEnabled,
-      }),
-    );
-  } catch {
-    // Browser storage is a convenience; the timer still works without it.
-  }
-}
-
-function sanitizeReminders(items, options = {}) {
+function sanitizeReminders(items) {
   if (!Array.isArray(items)) {
     return [];
   }
-
   return items
     .map((reminder) => {
       const item = reminder && typeof reminder === "object" ? reminder : {};
       const message = String(item.message || "").trim();
-
       return {
         id: typeof item.id === "string" ? item.id : makeId(),
         seconds: Number(item.seconds),
+        category: String(item.category || "coach_core"),
         message,
+        speakText: String(item.speakText || message).trim(),
+        tip: String(item.tip || "").trim(),
         enabled: item.enabled !== false,
-        voiceId: resolveVoiceId(item, message, options.shouldAutoAssignVoices),
+        voiceId: typeof item.voiceId === "string" ? item.voiceId : "",
       };
     })
     .filter((reminder) => Number.isFinite(reminder.seconds) && reminder.message);
-}
-
-function resolveVoiceId(reminder, message, shouldAutoAssignVoices) {
-  if (shouldAutoAssignVoices && !reminder.voiceId) {
-    return DEFAULT_VOICE_BY_MESSAGE.get(message) || "";
-  }
-
-  if (Object.hasOwn(reminder, "voiceId") && typeof reminder.voiceId === "string") {
-    return reminder.voiceId;
-  }
-
-  return "";
 }
 
 function sanitizeVoices(items) {
   if (!Array.isArray(items)) {
     return [];
   }
-
   return items
     .map((voice) => ({
       id: typeof voice.id === "string" ? voice.id : makeId(),
@@ -462,19 +436,83 @@ function sanitizeVoices(items) {
     .filter((voice) => voice.name && (voice.dataUrl.startsWith("data:audio/") || voice.url));
 }
 
+function loadState() {
+  const defaultPreset = state.rules.defaultPreset || "chen";
+  const fallback = {
+    preset: defaultPreset,
+    reminders: clonePresetReminders(defaultPreset),
+    categories: defaultCategoriesMap(),
+    alertsEnabled: true,
+  };
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return fallback;
+    }
+    const saved = JSON.parse(raw);
+    if (!saved || !Array.isArray(saved.reminders)) {
+      return fallback;
+    }
+    const reminders = sanitizeReminders(saved.reminders);
+    const categories = { ...defaultCategoriesMap(), ...(saved.categories || {}) };
+    const preset =
+      saved.preset && state.rules.presets[saved.preset] ? saved.preset : defaultPreset;
+    return {
+      preset,
+      reminders: reminders.length ? reminders : fallback.reminders,
+      categories,
+      alertsEnabled: saved.alertsEnabled !== false,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: CONFIG_VERSION,
+        preset: state.activePreset,
+        categories: state.categories,
+        reminders: state.reminders,
+        alertsEnabled: state.alertsEnabled,
+      }),
+    );
+  } catch {
+    // Browser storage may be unavailable in restricted contexts.
+  }
+}
+
 function sortedReminders() {
-  return [...state.reminders].sort((a, b) => a.seconds - b.seconds || a.message.localeCompare(b.message));
+  return [...state.reminders].sort(
+    (a, b) => a.seconds - b.seconds || a.message.localeCompare(b.message),
+  );
+}
+
+function activeManualReminders() {
+  return sortedReminders().filter(
+    (reminder) => reminder.enabled && isCategoryEnabled(reminder.category),
+  );
 }
 
 function sortedVoices() {
   return [...state.voices].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function elapsedSeconds() {
+function isGsiLiveMatch() {
+  return Boolean(state.coachBackendOnline && state.gsiState?.inMatch);
+}
+
+function currentElapsedSeconds() {
+  if (isGsiLiveMatch()) {
+    return Math.trunc(Number(state.gsiState.clockTime) || 0);
+  }
   if (!state.running || state.paused) {
     return Math.floor(state.elapsedBeforeRun);
   }
-
   return Math.floor(state.elapsedBeforeRun + (Date.now() - state.startedAt) / 1000);
 }
 
@@ -485,41 +523,27 @@ function formatTime(totalSeconds) {
   const hours = Math.floor(absoluteSeconds / 3600);
   const minutes = Math.floor((absoluteSeconds % 3600) / 60);
   const seconds = absoluteSeconds % 60;
-
   if (hours > 0) {
     return `${sign}${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
   }
-
   return `${sign}${pad(minutes)}:${pad(seconds)}`;
+}
+
+function formatCountdown(deltaSeconds) {
+  const sec = Math.max(0, Math.trunc(deltaSeconds));
+  if (sec === 0) {
+    return "就是现在！";
+  }
+  if (sec < 60) {
+    return `还有 ${sec} 秒`;
+  }
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return rem === 0 ? `还有 ${mins} 分钟` : `还有 ${mins} 分 ${rem} 秒`;
 }
 
 function pad(value) {
   return String(value).padStart(2, "0");
-}
-
-function parseTime(value) {
-  const normalized = value.trim();
-  const sign = normalized.startsWith("-") ? -1 : 1;
-  const timeValue = normalized.replace(/^[+-]/, "");
-  const parts = timeValue.split(":");
-  if (parts.length !== 2 && parts.length !== 3) {
-    throw new Error("时间格式用 01:30、-01:30 或 01:02:03");
-  }
-
-  const numbers = parts.map((part) => {
-    if (!/^\d+$/.test(part)) {
-      throw new Error("时间只能包含数字和冒号");
-    }
-    return Number(part);
-  });
-
-  const [hours, minutes, seconds] = numbers.length === 2 ? [0, numbers[0], numbers[1]] : numbers;
-
-  if (minutes >= 60 || seconds >= 60) {
-    throw new Error("分钟和秒数不能超过 59");
-  }
-
-  return sign * (hours * 3600 + minutes * 60 + seconds);
 }
 
 function pickerControls(kind) {
@@ -531,7 +555,6 @@ function pickerControls(kind) {
       secondInput: elements.syncSecondInput,
     };
   }
-
   return {
     beforeButton: elements.reminderBeforeButton,
     afterButton: elements.reminderAfterButton,
@@ -544,13 +567,15 @@ function pickerSign(kind) {
   return kind === "sync" ? state.syncTimeSign : state.reminderTimeSign;
 }
 
-function setPickerSign(kind, sign) {
+function setPickerSign(kind, sign, markDirty = false) {
   if (kind === "sync") {
     state.syncTimeSign = sign < 0 ? -1 : 1;
+    if (markDirty) {
+      state.syncDirty = true;
+    }
   } else {
     state.reminderTimeSign = sign < 0 ? -1 : 1;
   }
-
   const controls = pickerControls(kind);
   const isBefore = pickerSign(kind) < 0;
   controls.beforeButton.classList.toggle("is-active", isBefore);
@@ -580,7 +605,7 @@ function setPickerSeconds(kind, totalSeconds) {
   const controls = pickerControls(kind);
   const wholeSeconds = Math.trunc(totalSeconds);
   const absoluteSeconds = Math.abs(wholeSeconds);
-  setPickerSign(kind, wholeSeconds < 0 ? -1 : 1);
+  setPickerSign(kind, wholeSeconds < 0 ? -1 : 1, false);
   controls.minuteInput.value = String(Math.floor(absoluteSeconds / 60));
   controls.secondInput.value = String(absoluteSeconds % 60);
   if (kind === "reminder") {
@@ -593,7 +618,7 @@ function adjustReminderTime(deltaSeconds) {
 }
 
 function adjustSyncTime(deltaSeconds) {
-  syncToSeconds(pickerSeconds("sync") + deltaSeconds);
+  syncToSeconds(currentElapsedSeconds() + deltaSeconds);
 }
 
 function updateReminderTimeInput() {
@@ -601,26 +626,22 @@ function updateReminderTimeInput() {
 }
 
 function syncToSeconds(seconds) {
+  unlockAudioEngine();
   state.running = true;
   state.paused = false;
+  state.syncDirty = false;
   state.elapsedBeforeRun = Math.trunc(seconds);
   state.startedAt = Date.now();
   markPastRemindersFired(state.elapsedBeforeRun);
   hideToast();
   setPickerSeconds("sync", state.elapsedBeforeRun);
-  prepareVoiceAudio();
   requestScreenWakeLock();
   render(true);
 }
 
-function isEditingSyncTime() {
-  return [
-    elements.syncBeforeButton,
-    elements.syncAfterButton,
-    elements.syncMinuteInput,
-    elements.syncSecondInput,
-  ].includes(document.activeElement);
-}
+// =========================================================================
+// IndexedDB Custom Voice Storage
+// =========================================================================
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -628,7 +649,6 @@ function openDatabase() {
       reject(new Error("当前浏览器不支持本地语音库"));
       return;
     }
-
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -704,14 +724,305 @@ async function replaceVoiceLibrary(voices) {
   });
 }
 
+// =========================================================================
+// Unlocked Web Audio + Queued WAV / Chinese TTS / Tone Playback
+// =========================================================================
+
+function ensureAudioContext() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) {
+    return null;
+  }
+  if (!state.audioContext) {
+    state.audioContext = new AudioCtx();
+  }
+  return state.audioContext;
+}
+
+function unlockAudioEngine() {
+  const ctx = ensureAudioContext();
+  if (!ctx) {
+    return;
+  }
+  if (ctx.state === "suspended") {
+    ctx.resume().catch(() => {});
+  }
+  try {
+    // Silent 1-sample buffer unlocks iOS Safari / Chrome autoplay policy
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+  } catch {
+    // Best-effort unlock
+  }
+}
+
+function findVoice(voiceId) {
+  if (!voiceId) {
+    return null;
+  }
+  return state.voices.find((voice) => voice.id === voiceId) || null;
+}
+
+function voiceSource(voice) {
+  return voice?.dataUrl || voice?.url || "";
+}
+
+async function decodeVoiceBuffer(voice) {
+  const source = voiceSource(voice);
+  if (!source) {
+    return null;
+  }
+  const cached = state.audioBufferCache.get(voice.id);
+  if (cached && cached.source === source && cached.buffer) {
+    return cached.buffer;
+  }
+  const ctx = ensureAudioContext();
+  if (!ctx) {
+    return null;
+  }
+  try {
+    const response = await fetch(source);
+    if (!response.ok) {
+      return null;
+    }
+    const arrayBuffer = await response.arrayBuffer();
+    const decoded = await ctx.decodeAudioData(arrayBuffer);
+    state.audioBufferCache.set(voice.id, { source, buffer: decoded });
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function enqueueSpeech(item) {
+  // Never play browser audio when PC Win11 backend is actively speaking (prevents double echo!)
+  if (state.coachBackendOnline && state.gsiState?.settings?.pcAudioEnabled && !item.forceBrowser) {
+    return;
+  }
+  state.audioQueue.push(item);
+  if (!state.audioPlaying) {
+    drainAudioQueue();
+  }
+}
+
+async function drainAudioQueue() {
+  if (state.audioPlaying) {
+    return;
+  }
+  state.audioPlaying = true;
+  try {
+    while (state.audioQueue.length > 0) {
+      const nextItem = state.audioQueue.shift();
+      if (!nextItem) {
+        continue;
+      }
+      await playSingleCue(nextItem);
+    }
+  } finally {
+    state.audioPlaying = false;
+  }
+}
+
+async function playSingleCue(item) {
+  const voice = findVoice(item.voiceId);
+  if (voice) {
+    const playedBuffer = await playVoiceViaAudioContext(voice);
+    if (playedBuffer) {
+      return;
+    }
+    const playedElement = await playVoiceViaHtmlAudio(voice);
+    if (playedElement) {
+      return;
+    }
+  }
+
+  const speakText = String(item.speakText || item.message || "").trim();
+  if (speakText) {
+    const spoken = await playChineseSpeechSynthesis(speakText);
+    if (spoken) {
+      return;
+    }
+  }
+
+  await playTone();
+}
+
+async function playVoiceViaAudioContext(voice) {
+  const ctx = ensureAudioContext();
+  if (!ctx) {
+    return false;
+  }
+  try {
+    if (ctx.state === "suspended") {
+      await ctx.resume();
+    }
+    const buffer = await decodeVoiceBuffer(voice);
+    if (!buffer) {
+      return false;
+    }
+    return await new Promise((resolve) => {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      state.activeSourceNode = source;
+      let settled = false;
+      const done = (ok) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (state.activeSourceNode === source) {
+          state.activeSourceNode = null;
+        }
+        resolve(ok);
+      };
+      source.onended = () => done(true);
+      source.start(0);
+      window.setTimeout(() => done(true), Math.ceil(buffer.duration * 1000) + 600);
+    });
+  } catch {
+    return false;
+  }
+}
+
+function playVoiceViaHtmlAudio(voice) {
+  const source = voiceSource(voice);
+  if (!source) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    try {
+      const audio = new Audio(source);
+      audio.playsInline = true;
+      state.activeHtmlAudio = audio;
+      let settled = false;
+      const done = (ok) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (state.activeHtmlAudio === audio) {
+          state.activeHtmlAudio = null;
+        }
+        resolve(ok);
+      };
+      audio.onended = () => done(true);
+      audio.onerror = () => done(false);
+      const p = audio.play();
+      if (p?.catch) {
+        p.catch(() => done(false));
+      }
+      window.setTimeout(() => done(true), 5000);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function playChineseSpeechSynthesis(text) {
+  if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (ok) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(ok);
+    };
+    try {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "zh-CN";
+      utterance.rate = 1.08;
+      const voices = window.speechSynthesis.getVoices();
+      const zhVoice = voices.find((v) => /^zh/i.test(v.lang));
+      if (zhVoice) {
+        utterance.voice = zhVoice;
+      }
+      utterance.onend = () => done(true);
+      utterance.onerror = () => done(false);
+      window.speechSynthesis.speak(utterance);
+      window.setTimeout(() => done(true), 8000);
+    } catch {
+      done(false);
+    }
+  });
+}
+
+async function playTone() {
+  const ctx = ensureAudioContext();
+  if (!ctx) {
+    return;
+  }
+  try {
+    if (ctx.state === "suspended") {
+      await ctx.resume();
+    }
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(740, ctx.currentTime);
+    oscillator.frequency.setValueAtTime(540, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.34);
+    oscillator.connect(gain);
+    gain.connect(ctx.destination);
+    oscillator.start();
+    oscillator.stop(ctx.currentTime + 0.36);
+    await new Promise((resolve) => window.setTimeout(resolve, 380));
+  } catch {
+    // Audio support is optional.
+  }
+}
+
+// =========================================================================
+// Manual Timer Lifecycle & Web Worker Ticker (Resists Background Throttling)
+// =========================================================================
+
+function startTicker() {
+  if ("Worker" in window && window.location.protocol !== "file:") {
+    try {
+      const worker = new Worker("timer-worker.js?v=1");
+      worker.addEventListener("message", () => tick());
+      worker.addEventListener("error", () => {
+        worker.terminate();
+        state.timerWorker = null;
+        startFallbackInterval();
+      });
+      worker.postMessage({ command: "start", intervalMs: 250 });
+      state.timerWorker = worker;
+      return;
+    } catch {
+      // Fall through to setInterval
+    }
+  }
+  startFallbackInterval();
+}
+
+function startFallbackInterval() {
+  if (state.fallbackIntervalId !== null) {
+    return;
+  }
+  state.fallbackIntervalId = window.setInterval(tick, 250);
+}
+
 function startMatch() {
+  unlockAudioEngine();
   state.running = true;
   state.paused = false;
+  state.syncDirty = false;
   state.elapsedBeforeRun = MATCH_START_SECONDS;
   state.startedAt = Date.now();
   state.firedIds.clear();
-  prepareVoiceAudio();
+  setPickerSeconds("sync", MATCH_START_SECONDS);
   requestScreenWakeLock();
+  showToast("开始计时", "已从 -01:30 开局倒计时开始（可随时按 00:00 一键对齐出兵）", 2600);
   render(true);
 }
 
@@ -728,31 +1039,31 @@ function markPastRemindersFired(seconds) {
 }
 
 function togglePause() {
-  if (!state.running) {
+  if (!state.running || isGsiLiveMatch()) {
     return;
   }
-
+  unlockAudioEngine();
   if (state.paused) {
     state.paused = false;
     state.startedAt = Date.now();
-    prepareVoiceAudio();
     requestScreenWakeLock();
   } else {
-    state.elapsedBeforeRun = elapsedSeconds();
+    state.elapsedBeforeRun = currentElapsedSeconds();
     state.paused = true;
     releaseScreenWakeLock();
   }
-
-  render();
+  render(true);
 }
 
 function resetMatch() {
   state.running = false;
   state.paused = false;
+  state.syncDirty = false;
   state.elapsedBeforeRun = MATCH_START_SECONDS;
   state.startedAt = 0;
   state.firedIds.clear();
   releaseScreenWakeLock();
+  setPickerSeconds("sync", MATCH_START_SECONDS);
   hideToast();
   render(true);
 }
@@ -762,7 +1073,6 @@ async function requestScreenWakeLock() {
   if (!("wakeLock" in navigator) || state.wakeLock || document.visibilityState !== "visible") {
     return;
   }
-
   try {
     state.wakeLock = await navigator.wakeLock.request("screen");
     state.wakeLock.addEventListener("release", () => {
@@ -778,7 +1088,6 @@ function releaseScreenWakeLock() {
   if (!state.wakeLock) {
     return;
   }
-
   state.wakeLock.release().catch(() => {});
   state.wakeLock = null;
 }
@@ -794,43 +1103,48 @@ function handleVisibilityChange() {
 }
 
 function updateDueReminders() {
-  if (!state.running || state.paused || !state.alertsEnabled) {
+  if (isGsiLiveMatch() || !state.running || state.paused || !state.alertsEnabled) {
     return;
   }
 
-  const elapsed = elapsedSeconds();
-  const remindersToAlert = [];
-  for (const reminder of sortedReminders()) {
-    if (!reminder.enabled || state.firedIds.has(reminder.id)) {
+  const elapsed = currentElapsedSeconds();
+  const dueReminders = [];
+  for (const reminder of activeManualReminders()) {
+    if (state.firedIds.has(reminder.id)) {
       continue;
     }
-
     if (reminder.seconds <= elapsed) {
       state.firedIds.add(reminder.id);
       if (elapsed - reminder.seconds <= MAX_REMINDER_LATE_SECONDS) {
-        remindersToAlert.push(reminder);
+        dueReminders.push(reminder);
       }
     }
   }
 
-  const newestReminder = remindersToAlert.at(-1);
-  if (newestReminder) {
-    alertReminder(newestReminder);
+  // Queue every due reminder so simultaneous alerts never drop or cut each other off!
+  for (const reminder of dueReminders) {
+    alertReminder(reminder, elapsed);
   }
 }
 
-function nextReminder() {
-  const elapsed = elapsedSeconds();
-  return sortedReminders().find(
-    (reminder) =>
-      reminder.enabled && !state.firedIds.has(reminder.id) && reminder.seconds >= elapsed,
-  );
-}
+function alertReminder(reminder, elapsed) {
+  const cat = categoryMeta(reminder.category);
+  showToast(`${formatTime(elapsed)} · ${cat.name}`, reminder.message, 6500);
+  state.recentAlerts.unshift({
+    id: makeId(),
+    clockText: formatTime(elapsed),
+    category: reminder.category,
+    message: reminder.message,
+    tip: reminder.tip || "",
+    source: "manual",
+  });
+  state.recentAlerts = state.recentAlerts.slice(0, 15);
 
-function alertReminder(reminder) {
-  elements.toastMessage.textContent = reminder.message;
-  elements.toast.hidden = false;
-  playReminderAudio(reminder.voiceId);
+  enqueueSpeech({
+    voiceId: reminder.voiceId,
+    speakText: reminder.speakText || reminder.message,
+    message: reminder.message,
+  });
 
   if (
     "Notification" in window &&
@@ -838,206 +1152,269 @@ function alertReminder(reminder) {
     document.visibilityState !== "visible"
   ) {
     try {
-      new Notification("Dota2 Coach", {
+      new Notification(`Dota2 Coach · ${cat.name}`, {
         body: reminder.message,
         tag: `dota2-coach-${reminder.id}`,
       });
     } catch {
-      // In-page alerts and sound remain active if system notifications fail.
+      // Optional system notification
     }
   }
+}
+
+function showToast(kicker, message, autoHideMs = 3000) {
+  if (state.toastTimerId !== null) {
+    window.clearTimeout(state.toastTimerId);
+    state.toastTimerId = null;
+  }
+  elements.toastKicker.textContent = kicker || "提醒";
+  elements.toastMessage.textContent = message;
+  elements.toast.hidden = false;
+  if (autoHideMs > 0) {
+    state.toastTimerId = window.setTimeout(() => {
+      elements.toast.hidden = true;
+      state.toastTimerId = null;
+    }, autoHideMs);
+  }
+}
+
+function showInlineMessage(message) {
+  showToast("提示", message, 2600);
 }
 
 function hideToast() {
+  if (state.toastTimerId !== null) {
+    window.clearTimeout(state.toastTimerId);
+    state.toastTimerId = null;
+  }
   elements.toast.hidden = true;
 }
 
-function findVoice(voiceId) {
-  if (!voiceId) {
-    return null;
-  }
-
-  return state.voices.find((voice) => voice.id === voiceId) || null;
-}
-
-function voiceSource(voice) {
-  return voice?.dataUrl || voice?.url || "";
-}
-
-function stopAndRewindAudio(audio) {
-  if (!audio) {
-    return;
-  }
-
-  try {
-    audio.pause();
-  } catch {
-    // Stopping audio is best effort across mobile browsers.
-  }
-
-  try {
-    audio.currentTime = 0;
-  } catch {
-    // Some browsers only allow seeking after metadata is ready.
-  }
-}
-
-function disposeAudioEntry(entry) {
-  if (!entry?.audio) {
-    return;
-  }
-
-  try {
-    stopAndRewindAudio(entry.audio);
-    entry.audio.removeAttribute("src");
-    entry.audio.load();
-  } catch {
-    // Releasing a failed audio element is best effort.
-  }
-}
-
-function cachedAudioForVoice(voice) {
-  const source = voiceSource(voice);
-  if (!source) {
-    return null;
-  }
-
-  const cached = state.audioCache.get(voice.id);
-  if (cached?.source === source) {
-    return cached.audio;
-  }
-
-  if (cached) {
-    disposeAudioEntry(cached);
-  }
-
-  try {
-    const audio = new Audio(source);
-    audio.preload = "auto";
-    audio.playsInline = true;
-    audio.setAttribute("playsinline", "");
-    audio.setAttribute("webkit-playsinline", "");
-    audio.load();
-
-    state.audioCache.set(voice.id, { source, audio });
-    return audio;
-  } catch {
-    return null;
-  }
-}
-
-function prepareVoiceAudio() {
-  const voiceIds = new Set(state.voices.map((voice) => voice.id));
-  for (const [voiceId, entry] of state.audioCache) {
-    if (!voiceIds.has(voiceId)) {
-      disposeAudioEntry(entry);
-      state.audioCache.delete(voiceId);
-    }
-  }
-
-  for (const voice of state.voices) {
-    cachedAudioForVoice(voice);
-  }
-}
-
-function playReminderAudio(voiceId) {
-  const playToken = ++state.audioPlayToken;
-  const voice = findVoice(voiceId);
-  if (!voice) {
-    playTone();
-    return;
-  }
-
-  const audio = cachedAudioForVoice(voice);
-  if (!audio) {
-    playTone();
-    return;
-  }
-
-  try {
-    if (state.activeAudio && state.activeAudio !== audio) {
-      stopAndRewindAudio(state.activeAudio);
-    }
-
-    state.activeAudio = audio;
-    stopAndRewindAudio(audio);
-    const playPromise = audio.play();
-    if (playPromise?.catch) {
-      playPromise.catch(() => {
-        if (state.audioPlayToken === playToken) {
-          playTone();
-        }
-      });
-    }
-  } catch {
-    if (state.audioPlayToken === playToken) {
-      playTone();
-    }
-  }
-}
-
-function playTone() {
-  try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) {
-      return;
-    }
-
-    state.audioContext ||= new AudioContext();
-    const context = state.audioContext;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(740, context.currentTime);
-    oscillator.frequency.setValueAtTime(520, context.currentTime + 0.16);
-    gain.gain.setValueAtTime(0.0001, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.18, context.currentTime + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.34);
-
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.start();
-    oscillator.stop(context.currentTime + 0.36);
-  } catch {
-    // Audio support is optional.
-  }
-}
-
 async function enableBrowserNotifications() {
-  prepareVoiceAudio();
-  playTone();
+  unlockAudioEngine();
+  await playTone();
 
   if (!("Notification" in window)) {
     showInlineMessage("当前浏览器不支持系统通知");
     return;
   }
-
   if (Notification.permission === "granted") {
     showInlineMessage("浏览器通知已开启");
     return;
   }
-
   if (Notification.permission === "denied") {
-    showInlineMessage("浏览器通知已被浏览器拦截");
+    showInlineMessage("浏览器通知已被拦截，请在地址栏设置里允许");
     return;
   }
-
   const permission = await Notification.requestPermission();
   showInlineMessage(permission === "granted" ? "浏览器通知已开启" : "浏览器通知未开启");
 }
 
-function showInlineMessage(message) {
-  elements.toastMessage.textContent = message;
-  elements.toast.hidden = false;
-  window.setTimeout(hideToast, 2400);
+// =========================================================================
+// Win11 Local GSI Coach Auto-Discovery & Live Polling
+// =========================================================================
+
+async function probeCoachBackend() {
+  const candidates = [];
+  if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+    candidates.push("");
+  }
+  if (window.location.origin !== LOCAL_COACH_ORIGIN) {
+    candidates.push(LOCAL_COACH_ORIGIN);
+  }
+
+  for (const base of candidates) {
+    try {
+      const controller = new AbortController();
+      const tid = window.setTimeout(() => controller.abort(), 1200);
+      const resp = await fetch(`${base}/api/state`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      window.clearTimeout(tid);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && typeof data === "object" && "clockTime" in data) {
+          state.coachApiBase = base;
+          state.coachBackendOnline = true;
+          applyGsiState(data);
+          startGsiPolling();
+          return;
+        }
+      }
+    } catch {
+      // Backend not running on this candidate
+    }
+  }
+  state.coachBackendOnline = false;
+  renderGsiBar();
+}
+
+function startGsiPolling() {
+  if (state.gsiPollTimerId !== null) {
+    return;
+  }
+  state.gsiPollTimerId = window.setInterval(pollGsiState, 500);
+}
+
+async function pollGsiState() {
+  if (!state.coachBackendOnline) {
+    return;
+  }
+  try {
+    const resp = await fetch(`${state.coachApiBase}/api/state`, { cache: "no-store" });
+    if (!resp.ok) {
+      throw new Error("offline");
+    }
+    const data = await resp.json();
+    applyGsiState(data);
+  } catch {
+    state.coachBackendOnline = false;
+    state.gsiState = null;
+    window.clearInterval(state.gsiPollTimerId);
+    state.gsiPollTimerId = null;
+    render(true);
+  }
+}
+
+function applyGsiState(data) {
+  const prevPreset = state.gsiState?.activePreset;
+  state.gsiState = data;
+
+  if (data.settings?.categories) {
+    state.categories = { ...state.categories, ...data.settings.categories };
+  }
+
+  if (data.activePreset && state.rules.presets[data.activePreset]) {
+    if (prevPreset !== data.activePreset && state.activePreset !== data.activePreset) {
+      state.activePreset = data.activePreset;
+      state.reminders = clonePresetReminders(data.activePreset);
+    } else {
+      state.activePreset = data.activePreset;
+    }
+  }
+
+  if (typeof data.alertSeq === "number" && data.alertSeq > state.lastGsiAlertSeq) {
+    const newAlerts = (data.recentAlerts || []).filter((a) => a.id > state.lastGsiAlertSeq);
+    state.lastGsiAlertSeq = data.alertSeq;
+    const latest = newAlerts[0];
+    if (latest) {
+      const cat = categoryMeta(latest.category);
+      showToast(`${latest.clockText} · ${cat.name}`, latest.message, 6500);
+      // Only play in browser if PC backend audio is muted and browser audio is enabled
+      if (!data.settings?.pcAudioEnabled && state.alertsEnabled) {
+        enqueueSpeech({
+          voiceId: latest.voiceId || "",
+          speakText: latest.speakText || latest.message,
+          message: latest.message,
+          forceBrowser: true,
+        });
+      }
+    }
+  }
+
+  render(false);
+}
+
+async function pushCoachSettings(patch) {
+  if (!state.coachBackendOnline) {
+    return;
+  }
+  try {
+    const resp = await fetch(`${state.coachApiBase}/api/settings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (resp.ok) {
+      applyGsiState(await resp.json());
+    }
+  } catch {
+    // Ignore transient network errors
+  }
+}
+
+async function handleTestVoice() {
+  unlockAudioEngine();
+  if (state.coachBackendOnline && state.gsiState?.settings?.pcAudioEnabled) {
+    try {
+      const resp = await fetch(`${state.coachApiBase}/api/test-voice`, { method: "POST" });
+      if (resp.ok) {
+        showInlineMessage("已通过 Win11 电脑后台播报测试语音");
+        return;
+      }
+    } catch {
+      // Fallback to browser voice
+    }
+  }
+  enqueueSpeech({
+    voiceId: "builtin-wisdom-soon",
+    speakText: "大圣你好，网页语音教练正常，陈的前十五分钟节奏已就绪",
+    message: "网页语音测试正常",
+    forceBrowser: true,
+  });
+  showInlineMessage("正在试听语音提醒");
+}
+
+async function handleSimulateChen() {
+  if (!state.coachBackendOnline) {
+    showInlineMessage("请先双击 win11/2_启动语音教练.bat 再演练模拟对局");
+    return;
+  }
+  try {
+    const resp = await fetch(`${state.coachApiBase}/api/simulate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "chen" }),
+    });
+    if (resp.ok) {
+      showToast("模拟演练", "正在加速演练陈 00:05 → 22:05 完整节奏与 GSI 体检！", 4500);
+    }
+  } catch {
+    showInlineMessage("无法连接本地教练服务");
+  }
+}
+
+// =========================================================================
+// Presets, Categories, Reminders CRUD & Config Export/Import
+// =========================================================================
+
+function applyPreset(presetName) {
+  const presets = state.rules.presets || FALLBACK_RULES.presets;
+  if (!presets[presetName]) {
+    return;
+  }
+  const elapsed = currentElapsedSeconds();
+  state.activePreset = presetName;
+  state.reminders = clonePresetReminders(presetName);
+  state.firedIds.clear();
+  if (state.running) {
+    markPastRemindersFired(elapsed);
+  }
+  state.editingId = null;
+  elements.reminderForm.reset();
+  setPickerSeconds("reminder", INITIAL_REMINDER_SECONDS);
+  elements.messageInput.value = "";
+  elements.voiceSelect.value = "";
+  elements.reminderEnabledInput.checked = true;
+  elements.saveReminderButton.textContent = "新增";
+  saveState();
+  pushCoachSettings({ preset: presetName });
+  showInlineMessage(`已切换到「${presets[presetName].name}」模板`);
+  render(true);
+}
+
+function toggleCategory(categoryId) {
+  const nextVal = !isCategoryEnabled(categoryId);
+  state.categories = { ...state.categories, [categoryId]: nextVal };
+  saveState();
+  pushCoachSettings({ categories: { [categoryId]: nextVal } });
+  render(true);
 }
 
 function upsertReminder(event) {
   event.preventDefault();
-
   const seconds = pickerSeconds("reminder");
-
   const message = elements.messageInput.value.trim();
   if (!message) {
     showInlineMessage("提醒内容不能为空");
@@ -1048,28 +1425,31 @@ function upsertReminder(event) {
   const payload = {
     id: state.editingId || makeId(),
     seconds,
+    category: elements.categorySelect.value || "coach_core",
     message,
+    speakText: message,
+    tip: "",
     enabled: elements.reminderEnabledInput.checked,
     voiceId: elements.voiceSelect.value,
   };
 
   if (state.editingId) {
     state.reminders = state.reminders.map((reminder) =>
-      reminder.id === state.editingId ? payload : reminder,
+      reminder.id === state.editingId ? { ...reminder, ...payload } : reminder,
     );
   } else {
     state.reminders = [...state.reminders, payload];
   }
-  state.activePreset = detectPresetName(state.reminders);
 
   state.editingId = null;
-  if (state.running && payload.seconds <= elapsedSeconds()) {
+  if (state.running && payload.seconds <= currentElapsedSeconds()) {
     state.firedIds.add(payload.id);
   } else {
     state.firedIds.delete(payload.id);
   }
   elements.reminderForm.reset();
   setPickerSeconds("reminder", seconds);
+  elements.categorySelect.value = payload.category;
   elements.voiceSelect.value = payload.voiceId;
   elements.reminderEnabledInput.checked = true;
   elements.saveReminderButton.textContent = "新增";
@@ -1082,10 +1462,11 @@ function editReminder(id) {
   if (!reminder) {
     return;
   }
-
   state.editingId = reminder.id;
+  elements.editorDrawer.open = true;
   setPickerSeconds("reminder", reminder.seconds);
   elements.messageInput.value = reminder.message;
+  elements.categorySelect.value = reminder.category || "coach_core";
   elements.voiceSelect.value = findVoice(reminder.voiceId) ? reminder.voiceId : "";
   elements.reminderEnabledInput.checked = reminder.enabled;
   elements.saveReminderButton.textContent = "更新";
@@ -1094,7 +1475,6 @@ function editReminder(id) {
 
 function removeReminder(id) {
   state.reminders = state.reminders.filter((reminder) => reminder.id !== id);
-  state.activePreset = detectPresetName(state.reminders);
   state.firedIds.delete(id);
   if (state.editingId === id) {
     state.editingId = null;
@@ -1110,45 +1490,15 @@ function toggleReminder(id) {
   state.reminders = state.reminders.map((reminder) =>
     reminder.id === id ? { ...reminder, enabled: !reminder.enabled } : reminder,
   );
-  state.activePreset = detectPresetName(state.reminders);
   state.firedIds.delete(id);
   saveState();
   render(true);
 }
 
 function resetDefaults() {
-  state.reminders = cloneDefaultReminders();
-  state.activePreset = "mid";
-  state.firedIds.clear();
-  state.editingId = null;
-  elements.reminderForm.reset();
-  setPickerSeconds("reminder", INITIAL_REMINDER_SECONDS);
-  elements.messageInput.value = "按 Ctrl + F1 编队";
-  elements.voiceSelect.value = "";
-  elements.reminderEnabledInput.checked = true;
-  elements.saveReminderButton.textContent = "新增";
-  saveState();
-  render(true);
-}
-
-function applyPreset(presetName) {
-  const elapsed = elapsedSeconds();
-  state.reminders = clonePresetReminders(presetName);
-  state.activePreset = presetName;
-  state.firedIds.clear();
-  if (state.running) {
-    markPastRemindersFired(elapsed);
-  }
-  state.editingId = null;
-  elements.reminderForm.reset();
-  setPickerSeconds("reminder", INITIAL_REMINDER_SECONDS);
-  elements.messageInput.value = "按 Ctrl + F1 编队";
-  elements.voiceSelect.value = "";
-  elements.reminderEnabledInput.checked = true;
-  elements.saveReminderButton.textContent = "新增";
-  saveState();
-  showInlineMessage(`已切换到${REMINDER_PRESETS[presetName].name}预设`);
-  render(true);
+  state.categories = defaultCategoriesMap();
+  applyPreset(state.activePreset || state.rules.defaultPreset || "chen");
+  pushCoachSettings({ preset: state.activePreset, categories: state.categories });
 }
 
 async function importVoiceFiles(files) {
@@ -1157,7 +1507,6 @@ async function importVoiceFiles(files) {
     showInlineMessage("请选择 mp3、wav、ogg、m4a 等音频文件");
     return;
   }
-
   try {
     const voices = [];
     for (const file of audioFiles) {
@@ -1171,9 +1520,7 @@ async function importVoiceFiles(files) {
       await saveVoice(voice);
       voices.push(voice);
     }
-
     state.voices = sortedVoicesByName([...state.voices, ...voices]);
-    prepareVoiceAudio();
     showInlineMessage(`已导入 ${voices.length} 段语音`);
     render(true);
   } catch (error) {
@@ -1184,10 +1531,7 @@ async function importVoiceFiles(files) {
 }
 
 function isAudioFile(file) {
-  return (
-    file.type.startsWith("audio/") ||
-    /\.(aac|flac|m4a|mp3|ogg|wav|webm)$/i.test(file.name)
-  );
+  return file.type.startsWith("audio/") || /\.(aac|flac|m4a|mp3|ogg|wav|webm)$/i.test(file.name);
 }
 
 function readFileAsDataUrl(file) {
@@ -1205,20 +1549,19 @@ function sortedVoicesByName(voices) {
 
 async function deleteVoice(id) {
   if (BUNDLED_VOICES.some((voice) => voice.id === id)) {
-    showInlineMessage("项目内置语音不能在网页里删除");
+    showInlineMessage("项目内置语音不能删除");
     return;
   }
-
   try {
     await deleteVoiceRecord(id);
     state.voices = state.voices.filter((voice) => voice.id !== id);
+    state.audioBufferCache.delete(id);
     state.reminders = state.reminders.map((reminder) =>
       reminder.voiceId === id ? { ...reminder, voiceId: "" } : reminder,
     );
     if (elements.voiceSelect.value === id) {
       elements.voiceSelect.value = "";
     }
-    prepareVoiceAudio();
     saveState();
     render(true);
   } catch (error) {
@@ -1230,14 +1573,13 @@ function exportConfig() {
   const payload = {
     version: CONFIG_VERSION,
     exportedAt: new Date().toISOString(),
+    preset: state.activePreset,
+    categories: state.categories,
     alertsEnabled: state.alertsEnabled,
     reminders: sortedReminders(),
     customVoices: sortedVoices().filter((voice) => voice.dataUrl),
   };
-
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: "application/json",
-  });
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -1249,20 +1591,11 @@ function exportConfig() {
 async function importConfigFile(file) {
   try {
     const payload = JSON.parse(await file.text());
-    const payloadVersion = Number(payload.version) || CONFIG_VERSION;
-    const shouldMigrateLegacyDefaults = payloadVersion < CONFIG_VERSION;
-    const reminders = migrateLegacyReminders(
-      sanitizeReminders(payload.reminders, {
-        shouldAutoAssignVoices: shouldMigrateLegacyDefaults,
-      }),
-      { shouldMigrateLegacyDefaults },
-    );
+    const reminders = sanitizeReminders(payload.reminders);
     const voices = sanitizeVoices(payload.customVoices || payload.voices);
-
     if (!reminders.length) {
       throw new Error("配置文件里没有可用提醒");
     }
-
     const customVoices = voices.filter((voice) => voice.dataUrl);
     state.voices = sortedVoicesByName([...BUNDLED_VOICES, ...customVoices]);
     const voiceIds = new Set(state.voices.map((voice) => voice.id));
@@ -1270,13 +1603,17 @@ async function importConfigFile(file) {
       ...reminder,
       voiceId: voiceIds.has(reminder.voiceId) ? reminder.voiceId : "",
     }));
-    state.activePreset = detectPresetName(state.reminders);
+    if (payload.preset && state.rules.presets[payload.preset]) {
+      state.activePreset = payload.preset;
+    }
+    if (payload.categories && typeof payload.categories === "object") {
+      state.categories = { ...defaultCategoriesMap(), ...payload.categories };
+    }
     state.alertsEnabled = payload.alertsEnabled !== false;
     state.firedIds.clear();
     state.editingId = null;
 
     await replaceVoiceLibrary(customVoices);
-    prepareVoiceAudio();
     saveState();
     render(true);
     showInlineMessage("配置已导入");
@@ -1287,13 +1624,106 @@ async function importConfigFile(file) {
   }
 }
 
-function renderVoiceSelect() {
+// =========================================================================
+// Diff-Checked Renderers (Zero DOM Thrashing!)
+// =========================================================================
+
+function renderGsiBar() {
+  const online = state.coachBackendOnline;
+  const gsi = state.gsiState;
+
+  elements.gsiStrip.classList.toggle("is-online", online);
+  elements.gsiStrip.classList.toggle("is-in-match", Boolean(online && gsi?.inMatch));
+  elements.pcAudioSwitchLabel.hidden = !online;
+  elements.simulateChenButton.hidden = !online;
+
+  if (!online) {
+    elements.modeBadge.textContent = "纯网页模式";
+    elements.gsiStatusTitle.textContent = "纯网页手动计时模式";
+    elements.gsiStatusDetail.textContent =
+      "在 Windows 11 双击 win11/2_启动语音教练.bat 即可自动同步 Dota 2 时钟、暂停与陈魔晶提醒。";
+    elements.gsiTelemetry.hidden = true;
+    elements.manualControlsWrap.classList.remove("is-gsi-override");
+    return;
+  }
+
+  const pcAudioOn = gsi?.settings?.pcAudioEnabled !== false;
+  elements.pcAudioSwitch.checked = pcAudioOn;
+  elements.pcAudioSwitchText.textContent = pcAudioOn ? "电脑后台播报已开" : "电脑后台播报已关";
+  elements.pcAudioSwitchLabel.classList.toggle("is-off", !pcAudioOn);
+
+  if (gsi?.inMatch) {
+    elements.modeBadge.textContent = "Win11 GSI 实时联动";
+    elements.gsiStatusTitle.textContent = gsi.paused
+      ? "Dota 2 对局已暂停（计时自动冻结）"
+      : `Dota 2 实时联动中 · ${gsi.presetName || ""}`;
+    elements.gsiStatusDetail.textContent = pcAudioOn
+      ? "电脑后台正在直接播报语音——即使关闭或最小化本网页也能准时提醒。"
+      : "当前已关闭电脑后台播报，改为由本浏览器页面播报语音。";
+    elements.gsiTelemetry.hidden = false;
+    elements.gsiHeroPill.textContent = `英雄：${gsi.heroDisplayName || "--"}`;
+    elements.gsiGoldPill.textContent = `金币：${gsi.gold ?? 0}`;
+    elements.gsiShardPill.textContent = gsi.hasShard ? "魔晶：已拥有" : "魔晶：未买";
+    elements.gsiShardPill.classList.toggle("is-good", Boolean(gsi.hasShard));
+    elements.gsiPausePill.hidden = !gsi.paused;
+    elements.manualControlsWrap.classList.add("is-gsi-override");
+  } else {
+    elements.modeBadge.textContent = "Win11 后台就绪";
+    elements.gsiStatusTitle.textContent = gsi?.gsiConnected
+      ? "已连上 Dota 2 客户端 · 等待进入对局"
+      : "Win11 本地教练已就绪 · 等待 Dota 2 推送数据";
+    elements.gsiStatusDetail.textContent =
+      "进游戏选完英雄后将自动开始对时；也可以点击右侧「演练陈对局」提前试听整套节奏。";
+    elements.gsiTelemetry.hidden = true;
+    elements.manualControlsWrap.classList.remove("is-gsi-override");
+  }
+}
+
+function renderCategoryControls(force = false) {
+  const categories = state.rules.categories || [];
+  const key = JSON.stringify(categories.map((cat) => [cat.id, isCategoryEnabled(cat.id)]));
+  if (!force && key === state.categoryRenderKey) {
+    return;
+  }
+  state.categoryRenderKey = key;
+
+  elements.categoryToggles.replaceChildren(
+    ...categories.map((cat) => {
+      const enabled = isCategoryEnabled(cat.id);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `category-chip${enabled ? " is-active" : ""}`;
+      btn.title = cat.description || cat.name;
+      btn.setAttribute("aria-pressed", enabled ? "true" : "false");
+      btn.textContent = `${enabled ? "✓ " : ""}${cat.name}`;
+      btn.addEventListener("click", () => toggleCategory(cat.id));
+      return btn;
+    }),
+  );
+
+  // Sync category <select> inside reminder form
+  const prevCat = elements.categorySelect.value;
+  elements.categorySelect.replaceChildren(
+    ...categories.map((cat) => createOption(cat.id, cat.name)),
+  );
+  elements.categorySelect.value = categories.some((c) => c.id === prevCat)
+    ? prevCat
+    : categories[0]?.id || "coach_core";
+}
+
+function renderVoiceSelect(force = false) {
+  const voices = sortedVoices();
+  const key = JSON.stringify(voices.map((v) => [v.id, v.name]));
+  if (!force && key === state.voiceSelectRenderKey) {
+    return;
+  }
+  state.voiceSelectRenderKey = key;
+
   const previousValue = elements.voiceSelect.value;
   const options = [
-    createOption("", "默认提示音"),
-    ...sortedVoices().map((voice) => createOption(voice.id, voice.name)),
+    createOption("", "自动中文 TTS 播报"),
+    ...voices.map((voice) => createOption(voice.id, voice.name)),
   ];
-
   elements.voiceSelect.replaceChildren(...options);
   elements.voiceSelect.value = findVoice(previousValue) ? previousValue : "";
 }
@@ -1305,39 +1735,210 @@ function createOption(value, label) {
   return option;
 }
 
-function renderReminderList(force = false) {
-  const key = JSON.stringify({
-    reminders: sortedReminders(),
-    voices: state.voices.map((voice) => [voice.id, voice.name]),
-    fired: [...state.firedIds],
-  });
+function getUpcomingItems(limit = 4) {
+  if (isGsiLiveMatch() && Array.isArray(state.gsiState?.upcoming)) {
+    return state.gsiState.upcoming.slice(0, limit);
+  }
+  const elapsed = currentElapsedSeconds();
+  return activeManualReminders()
+    .filter((reminder) => !state.firedIds.has(reminder.id) && reminder.seconds >= elapsed)
+    .slice(0, limit)
+    .map((reminder) => ({
+      seconds: reminder.seconds,
+      timeText: formatTime(reminder.seconds),
+      countdownSeconds: Math.max(0, reminder.seconds - elapsed),
+      category: reminder.category,
+      message: reminder.message,
+      tip: reminder.tip || "",
+    }));
+}
 
-  if (!force && key === state.reminderRenderKey) {
+function renderUpcomingAndNext() {
+  const upcoming = getUpcomingItems(4);
+  const next = upcoming[0] || null;
+
+  if (next) {
+    elements.nextTime.textContent = next.timeText;
+    elements.nextCountdown.textContent = formatCountdown(next.countdownSeconds);
+    elements.nextCountdown.classList.toggle("is-urgent", next.countdownSeconds <= 15);
+    elements.nextCategory.textContent = categoryMeta(next.category).name;
+    elements.nextMessage.textContent = next.message;
+    elements.nextTip.textContent = next.tip || "";
+  } else {
+    elements.nextTime.textContent = "--:--";
+    elements.nextCountdown.textContent = "本段节奏已完成";
+    elements.nextCountdown.classList.remove("is-urgent");
+    elements.nextCategory.textContent = "完成";
+    elements.nextMessage.textContent = "后续无待触发提醒";
+    elements.nextTip.textContent = "";
+  }
+
+  const tail = upcoming.slice(1, 4);
+  const key = JSON.stringify(tail.map((i) => [i.timeText, i.countdownSeconds, i.message]));
+  if (key === state.upcomingRenderKey) {
+    return;
+  }
+  state.upcomingRenderKey = key;
+
+  if (!tail.length) {
+    const note = document.createElement("p");
+    note.className = "empty-note compact-empty";
+    note.textContent = "后续没有更多预告节点。";
+    elements.upcomingList.replaceChildren(note);
     return;
   }
 
+  elements.upcomingList.replaceChildren(
+    ...tail.map((item) => {
+      const row = document.createElement("div");
+      row.className = "upcoming-row";
+
+      const timeEl = document.createElement("span");
+      timeEl.className = "upcoming-time";
+      timeEl.textContent = item.timeText;
+
+      const msgEl = document.createElement("span");
+      msgEl.className = "upcoming-msg";
+      msgEl.textContent = item.message;
+
+      const cdEl = document.createElement("span");
+      cdEl.className = "upcoming-cd";
+      cdEl.textContent = formatCountdown(item.countdownSeconds);
+
+      row.append(timeEl, msgEl, cdEl);
+      return row;
+    }),
+  );
+}
+
+function renderRecentAlerts(force = false) {
+  const alerts =
+    state.coachBackendOnline && Array.isArray(state.gsiState?.recentAlerts)
+      ? state.gsiState.recentAlerts
+      : state.recentAlerts;
+
+  const key = JSON.stringify(alerts.slice(0, 8).map((a) => [a.id, a.clockText, a.message]));
+  if (!force && key === state.alertsRenderKey) {
+    return;
+  }
+  state.alertsRenderKey = key;
+
+  elements.alertCountHint.textContent = alerts.length ? `最近 ${alerts.length} 条` : "等待触发";
+  if (!alerts.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-note compact-empty";
+    empty.textContent = "进局后所有语音报点与陈专属体检（魔棒/魔晶/急救格/闲钱）都会显示在这里。";
+    elements.recentAlertsList.replaceChildren(empty);
+    return;
+  }
+
+  elements.recentAlertsList.replaceChildren(
+    ...alerts.slice(0, 8).map((alert) => {
+      const row = document.createElement("div");
+      row.className = `alert-log-row${alert.source === "gsi_rule" ? " is-gsi-rule" : ""}`;
+
+      const timeEl = document.createElement("span");
+      timeEl.className = "alert-log-time";
+      timeEl.textContent = alert.clockText || "--:--";
+
+      const body = document.createElement("div");
+      body.className = "alert-log-body";
+
+      const msg = document.createElement("strong");
+      msg.textContent = alert.message;
+      body.append(msg);
+
+      if (alert.tip) {
+        const tip = document.createElement("small");
+        tip.textContent = alert.tip;
+        body.append(tip);
+      }
+
+      row.append(timeEl, body);
+      return row;
+    }),
+  );
+}
+
+function renderProgress(force = false) {
+  const reminders = activeManualReminders();
+  const elapsed = currentElapsedSeconds();
+  const timelineStart = Math.min(MATCH_START_SECONDS, elapsed, ...reminders.map((r) => r.seconds));
+  const timelineEnd = Math.max(900, elapsed, ...reminders.map((r) => r.seconds));
+  const timelineRange = Math.max(1, timelineEnd - timelineStart);
+  const progress = Math.min(100, Math.max(0, ((elapsed - timelineStart) / timelineRange) * 100));
+
+  elements.progressFill.style.width = `${progress}%`;
+
+  const markerKey = JSON.stringify([timelineStart, timelineEnd, reminders.map((r) => r.seconds)]);
+  if (!force && markerKey === state.progressMarkerKey) {
+    return;
+  }
+  state.progressMarkerKey = markerKey;
+
+  elements.progressMarkers.replaceChildren(
+    ...reminders.map((reminder) => {
+      const marker = document.createElement("span");
+      marker.className = "marker";
+      const left = ((reminder.seconds - timelineStart) / timelineRange) * 100;
+      marker.style.left = `${Math.min(100, Math.max(0, left))}%`;
+      return marker;
+    }),
+  );
+}
+
+function renderPresetButtons() {
+  elements.presetButtons.forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.preset === state.activePreset);
+  });
+  const presetObj = state.rules.presets?.[state.activePreset];
+  elements.presetSubtitle.textContent = presetObj?.subtitle || "";
+}
+
+function renderReminderList(force = false) {
+  const key = JSON.stringify({
+    reminders: sortedReminders(),
+    categories: state.categories,
+    voices: state.voices.map((v) => [v.id, v.name]),
+    fired: [...state.firedIds],
+  });
+  if (!force && key === state.reminderRenderKey) {
+    return;
+  }
   state.reminderRenderKey = key;
+
   elements.reminderList.replaceChildren(
     ...sortedReminders().map((reminder) => {
+      const catEnabled = isCategoryEnabled(reminder.category);
       const row = document.createElement("div");
-      row.className = `reminder-row${state.firedIds.has(reminder.id) ? " is-fired" : ""}`;
+      row.className = `reminder-row${state.firedIds.has(reminder.id) ? " is-fired" : ""}${
+        !catEnabled || !reminder.enabled ? " is-muted" : ""
+      }`;
 
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
-      checkbox.checked = reminder.enabled;
+      checkbox.checked = reminder.enabled && catEnabled;
+      checkbox.disabled = !catEnabled;
+      checkbox.title = catEnabled ? "启用/停用此条" : "所属分类已关闭";
       checkbox.addEventListener("change", () => toggleReminder(reminder.id));
 
       const time = document.createElement("span");
       time.className = "row-time";
       time.textContent = formatTime(reminder.seconds);
 
+      const messageWrap = document.createElement("div");
+      messageWrap.className = "row-message-wrap";
+      const badge = document.createElement("span");
+      badge.className = "row-cat-pill";
+      badge.textContent = categoryMeta(reminder.category).name;
       const message = document.createElement("span");
       message.className = "row-message";
       message.textContent = reminder.message;
+      messageWrap.append(badge, message);
 
       const voice = document.createElement("span");
       voice.className = "row-voice";
-      voice.textContent = findVoice(reminder.voiceId)?.name || "默认";
+      voice.textContent = findVoice(reminder.voiceId)?.name || "中文 TTS";
 
       const actions = document.createElement("div");
       actions.className = "row-actions";
@@ -1357,7 +1958,7 @@ function renderReminderList(force = false) {
       deleteButton.addEventListener("click", () => removeReminder(reminder.id));
 
       actions.append(editButton, deleteButton);
-      row.append(checkbox, time, message, voice, actions);
+      row.append(checkbox, time, messageWrap, voice, actions);
       return row;
     }),
   );
@@ -1368,13 +1969,12 @@ function renderVoiceList(force = false) {
   if (!force && key === state.voiceRenderKey) {
     return;
   }
-
   state.voiceRenderKey = key;
 
   if (!state.voices.length) {
     const empty = document.createElement("p");
     empty.className = "empty-note";
-    empty.textContent = "还没有导入语音。导入后，每条提醒都可以选择对应语音。";
+    empty.textContent = "还没有语音文件。未指定 WAV 时会自动使用中文 TTS 播报。";
     elements.voiceList.replaceChildren(empty);
     return;
   }
@@ -1399,7 +1999,10 @@ function renderVoiceList(force = false) {
       playButton.type = "button";
       playButton.className = "ghost-button";
       playButton.textContent = "试听";
-      playButton.addEventListener("click", () => playReminderAudio(voice.id));
+      playButton.addEventListener("click", () => {
+        unlockAudioEngine();
+        enqueueSpeech({ voiceId: voice.id, speakText: voice.name, forceBrowser: true });
+      });
 
       actions.append(playButton);
 
@@ -1422,13 +2025,63 @@ function formatBytes(bytes) {
   if (!bytes) {
     return "";
   }
-
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
   if (bytes < 1024 * 1024) {
     return `${Math.round(bytes / 1024)} KB`;
   }
-
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
+
+function render(forceList = false) {
+  const elapsed = currentElapsedSeconds();
+  const gsiLive = isGsiLiveMatch();
+
+  elements.clock.textContent = formatTime(elapsed);
+
+  if (gsiLive) {
+    elements.runStatePill.textContent = state.gsiState.paused ? "GSI 已暂停" : "GSI 自动同步";
+    elements.runStatePill.className = `run-pill ${state.gsiState.paused ? "is-paused" : "is-live"}`;
+  } else if (state.running) {
+    elements.runStatePill.textContent = state.paused ? "手动已暂停" : "手动计时中";
+    elements.runStatePill.className = `run-pill ${state.paused ? "is-paused" : "is-live"}`;
+  } else {
+    elements.runStatePill.textContent = "待开始";
+    elements.runStatePill.className = "run-pill";
+  }
+
+  elements.startButton.textContent = state.running ? "重新开始" : "开始本局";
+  elements.pauseButton.textContent = state.paused ? "继续" : "暂停";
+  elements.pauseButton.disabled = !state.running || gsiLive;
+  elements.enabledSwitch.checked = state.alertsEnabled;
+  elements.enabledSwitchText.textContent = state.alertsEnabled ? "网页语音已开" : "网页语音已关";
+  elements.enabledSwitchLabel.classList.toggle("is-off", !state.alertsEnabled);
+
+  // Only update sync inputs when user is NOT editing them (fixes Safari/iOS overwrite bug!)
+  if (!state.syncDirty) {
+    setPickerSeconds("sync", elapsed);
+  }
+
+  renderGsiBar();
+  renderPresetButtons();
+  renderCategoryControls(forceList);
+  renderUpcomingAndNext();
+  renderRecentAlerts(forceList);
+  renderProgress(forceList);
+  renderVoiceSelect(forceList);
+  renderReminderList(forceList);
+  renderVoiceList(forceList);
+}
+
+function tick() {
+  updateDueReminders();
+  render(false);
+}
+
+// =========================================================================
+// View Switching & Replay Download Workspace (Preserved & Polished)
+// =========================================================================
 
 function viewFromLocation() {
   return window.location.hash.toLowerCase().includes("replay") ? "replay" : "reminder";
@@ -1469,11 +2122,9 @@ function normalizeMatchId(value) {
   const explicitMatch = raw.match(/(?:match(?:es)?[=/]|match(?:id)?=)(\d{5,})/i);
   const fallbackMatch = raw.match(/\b\d{5,}\b/);
   const matchId = explicitMatch?.[1] || fallbackMatch?.[0] || "";
-
   if (!/^\d{5,15}$/.test(matchId)) {
     return "";
   }
-
   return matchId;
 }
 
@@ -1481,7 +2132,6 @@ function buildReplayUrl(matchId, cluster, replaySalt) {
   const normalizedMatchId = normalizeMatchId(matchId);
   const normalizedCluster = String(cluster ?? "").trim();
   const normalizedSalt = String(replaySalt ?? "").trim();
-
   if (
     !normalizedMatchId ||
     !/^\d{1,3}$/.test(normalizedCluster) ||
@@ -1489,7 +2139,6 @@ function buildReplayUrl(matchId, cluster, replaySalt) {
   ) {
     return "";
   }
-
   return `http://replay${normalizedCluster}.valve.net/570/${normalizedMatchId}_${normalizedSalt}.dem.bz2`;
 }
 
@@ -1497,7 +2146,6 @@ function normalizeReplayUrl(value) {
   if (!value) {
     return "";
   }
-
   try {
     const url = new URL(String(value));
     if (!/^https?:$/.test(url.protocol)) {
@@ -1514,7 +2162,6 @@ function formatReplayDuration(seconds) {
   if (!Number.isFinite(totalSeconds) || totalSeconds === 0) {
     return "--";
   }
-
   return `${Math.floor(totalSeconds / 60)}:${pad(totalSeconds % 60)}`;
 }
 
@@ -1523,7 +2170,6 @@ function formatReplayDate(timestamp) {
   if (!Number.isFinite(date.getTime()) || !timestamp) {
     return "--";
   }
-
   return new Intl.DateTimeFormat("zh-CN", {
     year: "numeric",
     month: "2-digit",
@@ -1537,20 +2183,16 @@ function replayOutcome(match) {
   if (typeof match?.radiant_win !== "boolean") {
     return "比赛信息已获取";
   }
-
   return match.radiant_win ? "天辉胜" : "夜魇胜";
 }
 
 function createReplayMetaItem(label, value) {
   const item = document.createElement("div");
   item.className = "replay-meta-item";
-
   const itemLabel = document.createElement("span");
   itemLabel.textContent = label;
-
   const itemValue = document.createElement("strong");
   itemValue.textContent = value;
-
   item.append(itemLabel, itemValue);
   return item;
 }
@@ -1558,7 +2200,6 @@ function createReplayMetaItem(label, value) {
 function renderReplayResult(matchId, match, replayUrl, options = {}) {
   state.replayMatchId = matchId;
   state.replayUrl = replayUrl;
-
   elements.replayEmptyState.hidden = true;
   elements.replayEmptyState.classList.remove("is-loading");
   elements.replayErrorState.hidden = true;
@@ -1567,7 +2208,10 @@ function renderReplayResult(matchId, match, replayUrl, options = {}) {
   elements.replayStatus.textContent = options.manual ? "地址已生成" : "录像地址已生成";
   elements.replayUrlText.textContent = replayUrl;
   elements.replayDownloadButton.href = replayUrl;
-  elements.replayDownloadButton.download = `${matchId}.dem.bz2`;
+  elements.replayDownloadButton.removeAttribute("download");
+  if (!state.selectedReplayFile) {
+    elements.processorOutputName.textContent = `${matchId}.dem`;
+  }
   elements.replayMeta.replaceChildren(
     createReplayMetaItem("结果", options.manual ? "手动生成" : replayOutcome(match)),
     createReplayMetaItem("时长", options.manual ? "--" : formatReplayDuration(match.duration)),
@@ -1604,53 +2248,47 @@ function setReplayLoading(isLoading) {
 
 async function lookupReplay(event) {
   event.preventDefault();
-
   const matchId = normalizeMatchId(elements.matchIdInput.value);
   if (!matchId) {
-    showReplayError("比赛 ID 格式不正确", "请输入至少 5 位数字，或粘贴包含 match 参数的比赛链接。 ");
+    showReplayError("比赛 ID 格式不正确", "请输入至少 5 位数字，或粘贴包含 match 参数的比赛链接。");
     elements.matchIdInput.focus();
     return;
   }
-
   elements.matchIdInput.value = matchId;
   setReplayLoading(true);
   showReplayLoading(matchId);
 
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 12000);
-
   try {
     const response = await fetch(`${OPENDOTA_MATCH_API}${encodeURIComponent(matchId)}`, {
       headers: { Accept: "application/json" },
       signal: controller.signal,
     });
-
     if (response.status === 404) {
       throw new Error("找不到这场比赛");
     }
-
     if (!response.ok) {
       if (response.status === 403 || response.status === 429) {
         throw new Error("查询服务暂时限流，请稍后再试");
       }
       throw new Error(`查询服务返回 ${response.status}`);
     }
-
     const match = await response.json();
-    const replayUrl = normalizeReplayUrl(match.replay_url) ||
+    const replayUrl =
+      normalizeReplayUrl(match.replay_url) ||
       buildReplayUrl(matchId, match.cluster, match.replay_salt);
-
     if (!replayUrl) {
       throw new Error("这场比赛没有可用的 replay salt");
     }
-
     renderReplayResult(matchId, match, replayUrl);
   } catch (error) {
-    const message = error.name === "AbortError"
-      ? "查询超过 12 秒，请稍后重试。"
-      : error instanceof TypeError
-        ? "查询服务暂时无法连接，请检查网络后重试。"
-        : error.message || "暂时无法获取这场比赛的录像信息。";
+    const message =
+      error.name === "AbortError"
+        ? "查询超过 12 秒，请稍后重试。"
+        : error instanceof TypeError
+          ? "查询服务暂时无法连接，请检查网络后重试。"
+          : error.message || "暂时无法获取这场比赛的录像信息。";
     showReplayError("暂时无法获取录像", message);
   } finally {
     window.clearTimeout(timeoutId);
@@ -1660,40 +2298,30 @@ async function lookupReplay(event) {
 
 function buildManualReplay(event) {
   event.preventDefault();
-
   const matchId = normalizeMatchId(elements.matchIdInput.value);
   const replayUrl = buildReplayUrl(
     matchId,
     elements.replayClusterInput.value,
     elements.replaySaltInput.value,
   );
-
   if (!matchId) {
-    showReplayError("还缺比赛 ID", "先在上方输入比赛 ID，再生成录像地址。 ");
+    showReplayError("还缺比赛 ID", "先在上方输入比赛 ID，再生成录像地址。");
     elements.matchIdInput.focus();
     return;
   }
-
   if (!replayUrl) {
-    showReplayError("参数不完整", "请填写数字格式的 Cluster 和 Replay salt。 ");
+    showReplayError("参数不完整", "请填写数字格式的 Cluster 和 Replay salt。");
     return;
   }
-
-  renderReplayResult(
-    matchId,
-    {
-      cluster: elements.replayClusterInput.value,
-    },
-    replayUrl,
-    { manual: true },
-  );
+  renderReplayResult(matchId, { cluster: elements.replayClusterInput.value }, replayUrl, {
+    manual: true,
+  });
 }
 
 async function copyReplayUrl() {
   if (!state.replayUrl) {
     return;
   }
-
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(state.replayUrl);
@@ -1708,82 +2336,172 @@ async function copyReplayUrl() {
       document.execCommand("copy");
       input.remove();
     }
-
-    const originalText = elements.copyReplayButton.textContent;
-    elements.copyReplayButton.textContent = "已复制";
+    elements.copyReplayButton.textContent = "地址已复制";
     window.setTimeout(() => {
-      elements.copyReplayButton.textContent = originalText;
+      elements.copyReplayButton.textContent = "复制下载地址";
     }, 1800);
+    showInlineMessage("下载地址已复制，请粘贴到新标签页打开");
   } catch {
     showInlineMessage("复制失败，请手动选择地址");
   }
 }
 
-function renderProgress() {
-  const reminders = sortedReminders().filter((reminder) => reminder.enabled);
-  const elapsed = elapsedSeconds();
-  const timelineStart = Math.min(MATCH_START_SECONDS, elapsed, ...reminders.map((reminder) => reminder.seconds));
-  const timelineEnd = Math.max(1, elapsed, ...reminders.map((reminder) => reminder.seconds));
-  const timelineRange = Math.max(1, timelineEnd - timelineStart);
-  const progress = Math.min(100, Math.max(0, ((elapsed - timelineStart) / timelineRange) * 100));
-
-  elements.progressFill.style.width = `${progress}%`;
-  elements.progressMarkers.replaceChildren(
-    ...reminders.map((reminder) => {
-      const marker = document.createElement("span");
-      marker.className = "marker";
-      const left = ((reminder.seconds - timelineStart) / timelineRange) * 100;
-      marker.style.left = `${Math.min(100, Math.max(0, left))}%`;
-      return marker;
-    }),
-  );
+function replayMatchIdFromFilename(filename) {
+  const basename = String(filename || "")
+    .trim()
+    .replace(/\.bz2$/i, "")
+    .replace(/\.dem$/i, "");
+  const fileMatch = basename.match(/^(\d{5,15})(?:_\d+)?$/);
+  return fileMatch?.[1] || state.replayMatchId || normalizeMatchId(elements.matchIdInput.value);
 }
 
-function renderPresetButtons() {
-  elements.midPresetButton.classList.toggle("is-active", state.activePreset === "mid");
-  elements.sidePresetButton.classList.toggle("is-active", state.activePreset === "side");
+function outputReplayFilename(file) {
+  const matchId = replayMatchIdFromFilename(file?.name);
+  return matchId ? `${matchId}.dem` : "replay.dem";
 }
 
-function render(forceList = false) {
-  const elapsed = elapsedSeconds();
-  const next = nextReminder();
+function setReplayProcessorStatus(message, tone = "") {
+  elements.processorStatus.textContent = message;
+  elements.processorStatus.classList.toggle("is-error", tone === "error");
+  elements.processorStatus.classList.toggle("is-success", tone === "success");
+}
 
-  elements.clock.textContent = formatTime(elapsed);
-  elements.nextTime.textContent = next ? formatTime(next.seconds) : "--:--";
-  elements.nextMessage.textContent = next ? next.message : "无";
-  elements.startButton.textContent = state.running ? "重新开始" : "开始本局";
-  elements.pauseButton.textContent = state.paused ? "继续" : "暂停";
-  elements.pauseButton.disabled = !state.running;
-  elements.enabledSwitch.checked = state.alertsEnabled;
-  elements.enabledSwitchText.textContent = state.alertsEnabled ? "声音提醒已开" : "声音提醒已关";
-  elements.enabledSwitchLabel.classList.toggle("is-off", !state.alertsEnabled);
-  if (!isEditingSyncTime()) {
-    setPickerSeconds("sync", elapsed);
+function selectReplayFile(file) {
+  if (!file) {
+    return;
   }
-
-  renderVoiceSelect();
-  renderPresetButtons();
-  renderProgress();
-  renderReminderList(forceList);
-  renderVoiceList(forceList);
+  if (!/\.bz2$/i.test(file.name)) {
+    state.selectedReplayFile = null;
+    elements.processReplayButton.disabled = true;
+    setReplayProcessorStatus("请选择以 .bz2 结尾的 Dota 2 录像压缩包。", "error");
+    return;
+  }
+  state.selectedReplayFile = file;
+  elements.processorFileName.textContent = file.name;
+  elements.processorFileMeta.textContent = `${formatBytes(file.size)} · 只在当前浏览器中处理`;
+  elements.processorOutputName.textContent = outputReplayFilename(file);
+  elements.processReplayButton.disabled = false;
+  setReplayProcessorStatus("文件已就绪，点击下方按钮开始解压。");
 }
 
-function tick() {
-  updateDueReminders();
-  render();
+function finishReplayProcessing() {
+  state.replayProcessorWorker?.terminate();
+  state.replayProcessorWorker = null;
+  elements.processorProgress.hidden = true;
+  elements.processReplayButton.disabled = !state.selectedReplayFile;
+  elements.processReplayButton.textContent = "解压并下载 .dem";
 }
+
+function saveReplayBuffer(buffer, filename) {
+  const blob = new Blob([buffer], { type: "application/octet-stream" });
+  const objectUrl = URL.createObjectURL(blob);
+  const downloadLink = document.createElement("a");
+  downloadLink.href = objectUrl;
+  downloadLink.download = filename;
+  document.body.append(downloadLink);
+  downloadLink.click();
+  downloadLink.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+}
+
+async function processReplayFile() {
+  const file = state.selectedReplayFile;
+  if (!file || state.replayProcessorWorker) {
+    return;
+  }
+  if (!("Worker" in window)) {
+    setReplayProcessorStatus("当前浏览器不支持本地解压，请换用新版 Chrome 或 Edge。", "error");
+    return;
+  }
+  elements.processReplayButton.disabled = true;
+  elements.processReplayButton.textContent = "正在解压…";
+  elements.processorProgress.hidden = false;
+  setReplayProcessorStatus(
+    file.size > 200 * 1024 * 1024
+      ? "录像较大，解压可能需要一分钟以上，请保持页面打开。"
+      : "正在本机解压，较大的录像可能需要几十秒，请保持页面打开。",
+  );
+
+  try {
+    const worker = new Worker("replay-worker.js?v=1");
+    state.replayProcessorWorker = worker;
+    worker.addEventListener("message", (event) => {
+      if (event.data?.type === "complete") {
+        const filename = outputReplayFilename(file);
+        saveReplayBuffer(event.data.buffer, filename);
+        setReplayProcessorStatus(`已完成：${filename} 已开始下载。`, "success");
+        showInlineMessage(`解压完成，已生成 ${filename}`);
+        finishReplayProcessing();
+        return;
+      }
+      if (event.data?.type === "error") {
+        setReplayProcessorStatus(`解压失败：${event.data.message || "文件可能不完整"}`, "error");
+        finishReplayProcessing();
+      }
+    });
+    worker.addEventListener("error", () => {
+      const localHint =
+        window.location.protocol === "file:"
+          ? "请从本地服务或线上页面打开此工具后再试。"
+          : "请刷新页面后重试。";
+      setReplayProcessorStatus(`解压组件无法启动，${localHint}`, "error");
+      finishReplayProcessing();
+    });
+    const buffer = await file.arrayBuffer();
+    worker.postMessage({ buffer }, [buffer]);
+  } catch (error) {
+    setReplayProcessorStatus(
+      error instanceof Error ? `无法读取文件：${error.message}` : "无法读取这个文件。",
+      "error",
+    );
+    finishReplayProcessing();
+  }
+}
+
+function handleReplayDrop(event) {
+  event.preventDefault();
+  elements.replayDropzone.classList.remove("is-dragging");
+  selectReplayFile(event.dataTransfer?.files?.[0]);
+}
+
+// =========================================================================
+// Event Binding & Initialization
+// =========================================================================
 
 function bindEvents() {
   elements.toolNavButtons.forEach((button) => {
     button.addEventListener("click", () => setActiveView(button.dataset.view));
   });
-  window.addEventListener("hashchange", () => setActiveView(viewFromLocation(), { updateHash: false }));
+  window.addEventListener("hashchange", () =>
+    setActiveView(viewFromLocation(), { updateHash: false }),
+  );
+
+  elements.presetButtons.forEach((btn) => {
+    btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+  });
+
+  elements.pcAudioSwitch.addEventListener("change", () => {
+    pushCoachSettings({ pcAudioEnabled: elements.pcAudioSwitch.checked });
+  });
+  elements.testVoiceButton.addEventListener("click", handleTestVoice);
+  elements.simulateChenButton.addEventListener("click", handleSimulateChen);
+
   elements.startButton.addEventListener("click", startMatch);
   elements.pauseButton.addEventListener("click", togglePause);
   elements.resetButton.addEventListener("click", resetMatch);
+
+  elements.syncAnchorButtons.forEach((button) => {
+    button.addEventListener("click", () => syncToSeconds(Number(button.dataset.syncAnchor)));
+  });
   elements.syncTimeButton.addEventListener("click", syncMatchTime);
-  elements.syncBeforeButton.addEventListener("click", () => setPickerSign("sync", -1));
-  elements.syncAfterButton.addEventListener("click", () => setPickerSign("sync", 1));
+  elements.syncBeforeButton.addEventListener("click", () => setPickerSign("sync", -1, true));
+  elements.syncAfterButton.addEventListener("click", () => setPickerSign("sync", 1, true));
+  elements.syncMinuteInput.addEventListener("input", () => {
+    state.syncDirty = true;
+  });
+  elements.syncSecondInput.addEventListener("input", () => {
+    state.syncDirty = true;
+  });
   elements.syncMinuteInput.addEventListener("change", () => pickerSeconds("sync"));
   elements.syncSecondInput.addEventListener("change", () => pickerSeconds("sync"));
   [elements.syncMinuteInput, elements.syncSecondInput].forEach((input) => {
@@ -1797,6 +2515,7 @@ function bindEvents() {
   elements.syncStepButtons.forEach((button) => {
     button.addEventListener("click", () => adjustSyncTime(Number(button.dataset.syncStep)));
   });
+
   elements.reminderBeforeButton.addEventListener("click", () => setPickerSign("reminder", -1));
   elements.reminderAfterButton.addEventListener("click", () => setPickerSign("reminder", 1));
   elements.reminderMinuteInput.addEventListener("input", updateReminderTimeInput);
@@ -1804,24 +2523,28 @@ function bindEvents() {
   elements.reminderMinuteInput.addEventListener("change", updateReminderTimeInput);
   elements.reminderSecondInput.addEventListener("change", updateReminderTimeInput);
   elements.reminderQuickButtons.forEach((button) => {
-    button.addEventListener("click", () => setPickerSeconds("reminder", Number(button.dataset.reminderTime)));
+    button.addEventListener("click", () =>
+      setPickerSeconds("reminder", Number(button.dataset.reminderTime)),
+    );
   });
   elements.reminderStepButtons.forEach((button) => {
     button.addEventListener("click", () => adjustReminderTime(Number(button.dataset.reminderStep)));
   });
+
   elements.enabledSwitch.addEventListener("change", () => {
+    unlockAudioEngine();
     state.alertsEnabled = elements.enabledSwitch.checked;
     saveState();
-    render();
+    render(false);
   });
   elements.reminderForm.addEventListener("submit", upsertReminder);
   elements.resetDefaultsButton.addEventListener("click", resetDefaults);
-  elements.midPresetButton.addEventListener("click", () => applyPreset("mid"));
-  elements.sidePresetButton.addEventListener("click", () => applyPreset("side"));
   elements.dismissToastButton.addEventListener("click", hideToast);
   elements.soundButton.addEventListener("click", enableBrowserNotifications);
   elements.importVoicesButton.addEventListener("click", () => elements.voiceFileInput.click());
-  elements.voiceFileInput.addEventListener("change", () => importVoiceFiles(elements.voiceFileInput.files));
+  elements.voiceFileInput.addEventListener("change", () =>
+    importVoiceFiles(elements.voiceFileInput.files),
+  );
   elements.exportConfigButton.addEventListener("click", exportConfig);
   elements.importConfigButton.addEventListener("click", () => elements.configFileInput.click());
   elements.configFileInput.addEventListener("change", () => {
@@ -1830,16 +2553,67 @@ function bindEvents() {
       importConfigFile(file);
     }
   });
+
+  // Spacebar toggles pause/resume in manual mode when not typing
+  document.addEventListener("keydown", (event) => {
+    if (event.code !== "Space" || state.activeView !== "reminder") {
+      return;
+    }
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") {
+      return;
+    }
+    if (state.running && !isGsiLiveMatch()) {
+      event.preventDefault();
+      togglePause();
+    }
+  });
+
+  // Replay workspace bindings
   elements.replayForm.addEventListener("submit", lookupReplay);
   elements.manualReplayForm.addEventListener("submit", buildManualReplay);
   elements.copyReplayButton.addEventListener("click", copyReplayUrl);
+  elements.selectReplayFileButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    elements.replayFileInput.click();
+  });
+  elements.replayDropzone.addEventListener("click", () => elements.replayFileInput.click());
+  elements.replayFileInput.addEventListener("change", () => {
+    selectReplayFile(elements.replayFileInput.files?.[0]);
+  });
+  elements.replayDropzone.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    elements.replayDropzone.classList.add("is-dragging");
+  });
+  elements.replayDropzone.addEventListener("dragleave", () => {
+    elements.replayDropzone.classList.remove("is-dragging");
+  });
+  elements.replayDropzone.addEventListener("drop", handleReplayDrop);
+  elements.processReplayButton.addEventListener("click", processReplayFile);
   document.addEventListener("visibilitychange", handleVisibilityChange);
 }
 
+async function loadSharedRules() {
+  try {
+    const resp = await fetch("coach-rules.json?v=11", { cache: "no-cache" });
+    if (resp.ok) {
+      const json = await resp.json();
+      if (json?.presets?.chen) {
+        state.rules = json;
+      }
+    }
+  } catch {
+    // Fallback to embedded FALLBACK_RULES (e.g. file://)
+  }
+}
+
 async function init() {
+  await loadSharedRules();
+
   const saved = loadState();
+  state.activePreset = saved.preset;
   state.reminders = saved.reminders;
-  state.activePreset = detectPresetName(state.reminders);
+  state.categories = saved.categories;
   state.alertsEnabled = saved.alertsEnabled;
   saveState();
 
@@ -1848,16 +2622,15 @@ async function init() {
   } catch {
     state.voices = sortedVoicesByName(BUNDLED_VOICES);
   }
-  prepareVoiceAudio();
 
   setPickerSeconds("sync", MATCH_START_SECONDS);
   setPickerSeconds("reminder", INITIAL_REMINDER_SECONDS);
-  elements.messageInput.value = "按 Ctrl + F1 编队";
 
   bindEvents();
   setActiveView(viewFromLocation(), { updateHash: false });
   render(true);
-  window.setInterval(tick, 250);
+  startTicker();
+  probeCoachBackend();
 }
 
 init();
